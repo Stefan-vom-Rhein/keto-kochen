@@ -3,7 +3,7 @@
 Rezepte, Einkaufsliste und Kochmodus für Android ab Version 8. Die Liste füllt sich aus dem Essensplan im Kalender und aus deinen Rezepten.
 32 Rezepte sind schon dabei, 25 davon keto. Ohne Konto, ohne Werbung und ohne Bibliotheken von Google-Diensten.
 
-*Keto Kochen is a free Android app (8+) with recipes, a shopping list and a step-by-step cooking mode. The app and its recipes are in German.*
+*Keto Kochen is a free Android app with recipes, a shopping list and a step-by-step cooking mode. The app and its recipes are in German.*
 
 Bei F-Droid ist die App noch nicht eingereicht, fertige APKs gibt es hier noch nicht.
 
