@@ -137,18 +137,16 @@ object ShoppingList {
     }
 
     /** Verschobene Termine: [now] nennt zu einem Anteil die neue Kennung seines Termins und den neuen Tag. */
-    fun follow(items: List<ShoppingItem>, now: (Share) -> Pair<String, Long>?): List<ShoppingItem> = items.map { item ->
-        // Was aus einem Rezept auf die Liste kam, hat keinen Tag und bleibt immer zu sehen.
-        item.copy(shares = item.shares.map { s -> now(s)?.let { (event, day) -> s.copy(event = event, day = if (s.day == null) null else day) } ?: s })
-    }
+    fun follow(items: List<ShoppingItem>, now: (Share) -> Pair<String, Long>?): List<ShoppingItem> =
+        items.map { item -> item.copy(shares = item.shares.map { s -> now(s)?.let { (event, day) -> s.copy(event = event, day = day) } ?: s }) }
 
     /** Ein Termin fällt weg oder bekommt ein anderes Gericht. Schon Abgehaktes bleibt stehen, außer mit [all]. */
     fun withdraw(items: List<ShoppingItem>, all: Boolean = false, isGone: (String) -> Boolean): List<ShoppingItem> =
         items.mapNotNull { item -> if (item.checked && !all) item else item.without { it.event?.let(isGone) == true } }
 
-    /** Offene Zutaten, die direkt aus dem Rezept [dish] kamen, gehören jetzt zu diesem Termin. Abgehaktes kann vom letzten Mal sein. */
-    fun claim(items: List<ShoppingItem>, dish: String, event: String): List<ShoppingItem> = items.map { i ->
-        if (i.checked) i else i.copy(shares = i.shares.map { if (it.isLoose && it.dish == dish) it.copy(event = event) else it })
+    /** Offene Zutaten, die direkt aus dem Rezept [dish] kamen, gehören jetzt zu diesem Termin, und damit gilt sein Tag. Abgehaktes kann vom letzten Mal sein. */
+    fun claim(items: List<ShoppingItem>, dish: String, event: String, day: Long): List<ShoppingItem> = items.map { i ->
+        if (i.checked) i else i.copy(shares = sum(i.shares.map { if (it.isLoose && it.dish == dish) it.copy(event = event, day = day) else it }))
     }
 
     /**

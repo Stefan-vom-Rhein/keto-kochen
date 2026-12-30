@@ -208,10 +208,12 @@ fun RecipeView(model: AppModel, open: OpenRecipe) {
     val recipe = open.recipe
     val choice = open.choice
     val current = choice.result()
-    var servings by rememberSaveable { mutableStateOf(current.servings) }
+    /** Aus dem Kalender geöffnet, gelten die Personen von dort. */
+    fun people(recipe: Recipe) = recipe.servings?.let { open.slot?.servings ?: it }
+    var servings by rememberSaveable { mutableStateOf(people(current)) }
     var excluded by remember { mutableStateOf(current.home()) }
     val change = { new: Choice ->
-        if (new.variant != choice.variant) { servings = new.current.servings; excluded = new.result().home() }
+        if (new.variant != choice.variant) { servings = people(new.current); excluded = new.result().home() }
         open.choice = new
         model.remember(new)
     }
@@ -251,7 +253,7 @@ fun RecipeView(model: AppModel, open: OpenRecipe) {
         item {
             Column(Modifier.padding(16.dp, 16.dp, 16.dp, 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 val chosen = ingredients.filterIndexed { i, _ -> i !in excluded }
-                Button({ model.addIngredients(chosen, choice.title); model.opened = null }, Modifier.fillMaxWidth(), enabled = chosen.isNotEmpty()) { Text("Auf die Einkaufsliste") }
+                Button({ model.addIngredients(chosen, choice.title, open.slot); model.opened = null }, Modifier.fillMaxWidth(), enabled = chosen.isNotEmpty()) { Text("Auf die Einkaufsliste") }
                 OutlinedButton({ model.cook(choice, servings) }, Modifier.fillMaxWidth()) { Text("Kochen") }
             }
         }

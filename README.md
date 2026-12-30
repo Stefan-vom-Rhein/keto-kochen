@@ -1,11 +1,37 @@
 # Keto Kochen
 
-Rezepte, Einkaufsliste und Kochmodus für Android ab Version 8. Die Liste füllt sich aus dem Essensplan im Kalender und aus deinen Rezepten.
+Rezepte, Wochenplan, Einkaufsliste und Kochmodus für Android ab Version 8. Die Liste füllt sich aus dem Essensplan im Kalender und aus deinen Rezepten.
 32 Rezepte sind schon dabei, 25 davon keto. Ohne Konto, ohne Werbung und ohne Bibliotheken von Google-Diensten.
 
-*Keto Kochen is a free Android app with recipes, a shopping list and a step-by-step cooking mode. The app and its recipes are in German.*
+*Keto Kochen is a free Android app with recipes, a meal planner, a shopping list and a step-by-step cooking mode. The app and its recipes are in German. Get the APK from the [latest release](https://github.com/Stefan-vom-Rhein/keto-kochen/releases/latest) or add this repository to Obtainium.*
 
-Bei F-Droid ist die App noch nicht eingereicht, fertige APKs gibt es hier noch nicht.
+<p>
+<img src="fastlane/metadata/android/de-DE/images/phoneScreenshots/1.png" width="24%" alt="Rezepte">
+<img src="fastlane/metadata/android/de-DE/images/phoneScreenshots/2.png" width="24%" alt="Kalender mit dem Stand des Einkaufs">
+<img src="fastlane/metadata/android/de-DE/images/phoneScreenshots/4.png" width="24%" alt="Einkaufsliste nach Gericht">
+<img src="fastlane/metadata/android/de-DE/images/phoneScreenshots/5.png" width="24%" alt="Kochmodus">
+</p>
+
+## Installieren
+
+1. Öffne auf dem Handy die [neueste Version](https://github.com/Stefan-vom-Rhein/keto-kochen/releases/latest).
+2. Lade unter „Assets“ die Datei `keto-kochen-….apk` herunter und öffne sie. Beim ersten Mal fragt Android, ob dein Browser Apps installieren darf.
+
+### Updates mit Obtainium
+
+[Obtainium](https://github.com/ImranR98/Obtainium/releases) ist eine freie App, die neue Versionen direkt aus diesem Repository holt.
+
+1. Installiere Obtainium.
+2. Tippe auf „App hinzufügen“, trag bei „Quell-URL der App“ `https://github.com/Stefan-vom-Rhein/keto-kochen` ein und tippe auf „Hinzufügen“.
+3. Tippe auf „Installieren“. Neue Versionen meldet Obtainium danach von selbst.
+
+### Echtheit prüfen
+
+Die SHA-256-Summe der Datei steht beim Download. Alle Versionen sind mit demselben Schlüssel signiert, Paketname `de.stretch.ketokochen`, SHA-256-Fingerabdruck des Zertifikats:
+
+`CB:55:06:9C:04:36:82:DC:9F:14:F4:5F:0C:83:88:AF:3B:6F:BF:7D:BD:93:4C:A9:7C:70:12:A2:D4:9B:D8:4F`
+
+Ein eigenes F-Droid-Repo kommt später. Im offiziellen F-Droid gibt es die App nicht.
 
 ## Einrichten
 
@@ -36,6 +62,8 @@ Hake an, wofür du einkaufen willst, und tippe auf „Zutaten übernehmen“. Da
 
 Der Stand bleibt auch, wenn du auf der Einkaufsliste „Erledigt“ leerst. Übernommene Gerichte lassen sich nicht noch einmal auswählen. War es ein Versehen, tippst du rechts auf den Stand und nimmst das Gericht zurück.
 
+Ein Tipp auf ein übernommenes Gericht öffnet das Rezept. Setzt du es dort noch einmal auf die Einkaufsliste, sind die Zutaten wieder offen, und im Kalender steht wieder „auf der Liste“.
+
 Ändern sich die Zutaten danach im Kalender, steht beim Gericht zum Beispiel „Geändert: 3 statt 2 Zwiebeln“. Übernimmst du es dann noch einmal, kommt nur der Unterschied auf die Liste.
 
 Nach seinem Termin bleibt ein Gericht noch drei Tage stehen, falls du es später kochst.
@@ -46,12 +74,12 @@ Eintragen kann die App selbst, siehe [Woche planen](#woche-planen), oder ein Age
 
 Steht dieselbe Zutatenliste innerhalb einer Woche in mehreren Terminen (Einkauf und Feier), zählt nur der erste.
 
-Vorbereitungen stehen mit im Kalender, bringen aber nichts auf die Einkaufsliste. Am besten beginnt ihr Titel mit „Vorbereitung:“, zum Beispiel „Vorbereitung: Bohnen einweichen“. Auch „Salate vorbereiten“ oder „Tofu auftauen“ erkennt die App. Ist doch ein Gericht gemeint, tippst du den Termin an und ordnest ein Rezept zu.
+Vorbereitungen haben einen Teller 🍽 statt des Kästchens und bringen nichts auf die Einkaufsliste. Am besten beginnt ihr Titel mit „Vorbereitung:“, zum Beispiel „Vorbereitung: Bohnen einweichen“. Auch „Salate vorbereiten“ oder „Tofu auftauen“ erkennt die App. Ist doch ein Gericht gemeint, tippst du den Termin an und ordnest ein Rezept zu.
 
 Die Liste lässt sich **nach Gericht** oder **nach Regal** (Supermarktbereich) ordnen. Nach Gericht steht oben, was als Nächstes gekocht
 wird, mit dem Tag dahinter. Ein Tipp auf diese Überschrift öffnet das Rezept. Zutaten, die mehrere Gerichte brauchen, stehen mit der Gesamtmenge unter „Für mehrere Gerichte“.
 
-Oben wählst du den Zeitraum: 3, 7, 30 oder 90 Tage. Was später fällig ist, bleibt ausgeblendet, Überfälliges bleibt stehen. „Leeren“ neben „Erledigt“ entfernt alles Abgehakte auf einmal.
+Oben wählst du den Zeitraum: 3, 7, 30 oder 90 Tage. Was später fällig ist, bleibt ausgeblendet, Überfälliges bleibt stehen. Es zählt der Tag im Kalender, auch wenn du das Rezept selbst auf die Liste setzt und das Gericht in den nächsten sieben Tagen geplant ist. Was zu keinem Termin gehört, ist immer zu sehen. „Leeren“ neben „Erledigt“ entfernt alles Abgehakte auf einmal.
 
 ## Woche planen
 
@@ -175,12 +203,16 @@ die App alle Dateien vorher an, danach gleicht sie bei jedem Start ab.
 Anmeldung mit dem Picnic-Konto (DE, NL, FR), bei Bedarf mit SMS-Code. Angezeigt werden gespeicherte Rezepte, die Suche geht
 über alle. Die App liest nur und verändert nie den Warenkorb.
 
-Picnic hat keine offizielle Schnittstelle. Die Endpunkte stammen aus [picnic-api](https://github.com/MRVDH/picnic-api) (MIT)
+Picnic ist ein unfreier Dienst ohne offizielle Schnittstelle. Die Endpunkte stammen aus [picnic-api](https://github.com/MRVDH/picnic-api) (MIT)
 und können sich jederzeit ändern.
 
 ## Datenschutz
 
 Die App sammelt nichts. Was wohin geht, wenn du etwas verbindest, steht in der [Datenschutzerklärung](app/src/main/assets/datenschutz.md) und in der App unter **Einstellungen › Datenschutz**.
+
+## Fragen und Fehler
+
+Schreib ein [Issue](https://github.com/Stefan-vom-Rhein/keto-kochen/issues). Dort kann jeder mitlesen, also keine Passwörter und nichts Persönliches.
 
 ## Bauen
 
@@ -201,4 +233,4 @@ Der Code kennt auch Google Drive. In dieser App ist es abgeschaltet, weil die An
 
 ## Lizenz
 
-[GPL-3.0-or-later](LICENSE), auch für die mitgelieferten Rezepte. Verwendete Bibliotheken und Modelle: [lizenzen.txt](app/src/main/assets/lizenzen.txt)
+[GPL-3.0-or-later](LICENSE), auch für die mitgelieferten Rezepte und alle Bilder. App-Symbol und Titelbild zeichnet [fastlane/zeichnen.py](fastlane/zeichnen.py) ohne fremde Vorlage. Verwendete Bibliotheken und Modelle: [lizenzen.txt](app/src/main/assets/lizenzen.txt)

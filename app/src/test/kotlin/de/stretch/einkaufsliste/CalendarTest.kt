@@ -3,6 +3,7 @@ package de.stretch.einkaufsliste
 import android.Manifest
 import android.app.Application
 import android.provider.CalendarContract
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
@@ -10,8 +11,11 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnySibling
 import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -57,6 +61,7 @@ class CalendarTest {
     private fun box(title: String) = ui.onNode(isToggleable() and hasAnyAncestor(hasText(title)))
     /** Was im Kalender rechts neben dem Gericht steht */
     private fun row(title: String, state: String) = ui.onNode(hasText(state) and hasAnyAncestor(hasText(title)))
+    private fun plate(title: String) = ui.onNode(hasTestTag("Teller") and hasAnySibling(hasText(title)), useUnmergedTree = true)
 
     private val pasta = "Nudelpfanne mit Zwiebeln"
 
@@ -134,6 +139,26 @@ class CalendarTest {
         ui.shot("liste-gerichte")
     }
 
+    /** Kommt mit einem längeren Zeitraum etwas davor, beginnt die Liste damit. */
+    @Test fun zeitraumBeginntOben() {
+        put(1, 1, "Dressing", "2 EL Öl", "1 Prise Salz")
+        put(2, 5, pasta, "2 Zwiebeln", "150 g Penne", "200 g Sahne", "1 Lauch", "3 Möhren", "1 Paprika", "1 Zucchini", "250 g Champignons", "1 Brokkoli", "200 g Spinat", "1 Fenchel", "1 Aubergine")
+        act { model.loadCalendar() }
+        act { model.importMeals() }
+        settle { model.items.size == 14 && model.messages.isEmpty() }
+        tap("3 Tage")
+        ui.onNodeWithText("Bestimmt zu Hause").assertIsDisplayed()
+        tap("7 Tage")
+        ui.onNodeWithText("$pasta · ${dayText(today(5))}").assertIsDisplayed()
+        ui.shot("liste-zeitraum")
+        // Nach „Für später anzeigen“ am Ende bleibt stehen, was gerade zu sehen ist.
+        tap("3 Tage")
+        tap("12 Einträge für später anzeigen")
+        ui.onNodeWithText("Bestimmt zu Hause").assertIsDisplayed()
+        tap("Nach Regal")
+        ui.onNodeWithText("Obst & Gemüse").assertIsDisplayed()
+    }
+
     /** Vorbereitungen stehen im Kalender, bringen aber nichts auf die Liste, auch wenn ihre Beschreibung nach Zutaten aussieht. */
     @Test fun vorbereitungIstKeinGericht() {
         val old = "Grill-Salate vorbereiten: Tofu auftauen, einkaufen"
@@ -149,11 +174,19 @@ class CalendarTest {
         for (title in listOf(old, "Vorbereitung: Krautsalat", "Vorbereitung: Bohnen einweichen")) {
             ui.onNodeWithText(title).assertIsDisplayed()
             box(title).assertDoesNotExist()
+            plate(title).assertIsDisplayed()
         }
+        // Ein Gericht hat das Kästchen, eine Vorbereitung an derselben Stelle den Teller.
+        plate("Krautsalat").assertDoesNotExist()
+        fun middle(node: SemanticsNodeInteraction) = node.getUnclippedBoundsInRoot().run { (left + right).value / 2 }
+        assertEquals(middle(box("Krautsalat")), middle(plate("Vorbereitung: Krautsalat")), 0.5f)
         ui.onAllNodesWithText("Vorbereitung, kein Gericht").assertCountEquals(3)
         ui.onNodeWithText("Zahnarzt").assertDoesNotExist()
         ui.shot("kalender-vorbereitung")
         scrollTo("1 weiteren Termin anzeigen")
+        tap("1 weiteren Termin anzeigen")
+        scrollTo("Zahnarzt")
+        plate("Zahnarzt").assertDoesNotExist()
         act { model.selectAll(true) }
         tap("Zutaten übernehmen (1)")
         settle { model.items.isNotEmpty() && model.messages.isEmpty() }
@@ -296,6 +329,39 @@ class CalendarTest {
         box(pasta).assertDoesNotExist()
         tap("Alle auswählen")
         ui.onNodeWithText("Zutaten übernehmen (2)").assertIsDisplayed()
+    }
+
+    /** Gekauft, weggeräumt und im Kalender noch einmal angetippt: Die Zutaten sind wieder offen, für denselben Tag und dieselben Personen. */
+    @Test fun nochEinmalAufDieListe() {
+        act { model.chooseFolder(fakeFolder(File(app.cacheDir, "nochmal"), "$pasta.md" to "# $pasta\n\nFür 2 Personen\n\n## Zutaten\n\n- 2 Zwiebeln\n- 150 g Penne\n\n## Zubereitung\n\n1. Kochen.\n")) }
+        put(1, 0, "Krautsalat", "1 Weißkohl")
+        put(2, 5, "$pasta für 4 Personen")
+        put(3, 5, "Vorbereitung: Zwiebeln schälen")
+        act { model.loadCalendar() }
+        settle { model.meals.count { it.hasRecipe } == 2 }
+        act { model.selectAll(true); model.importMeals() }
+        settle { model.items.size == 3 && model.messages.isEmpty() }
+        listOf("4 Zwiebeln", "300 g Penne").forEach(::tap)
+        tap("Leeren")
+        ui.onNodeWithText("Kalender").performClick()
+        val title = "$pasta für 4 Personen"
+        row(title, "gekauft").assertIsDisplayed()
+        tap(title)
+        settle { model.opened != null }
+        ui.onNodeWithText("4 Pers.").assertIsDisplayed()
+        ui.onNodeWithText("300 g Penne").assertIsDisplayed()
+        ui.onNodeWithText("Auf die Einkaufsliste").performClick()
+        ui.onNodeWithText("2 Zutaten aus „$pasta“ für ${dayText(today(5))} hinzugefügt.").assertIsDisplayed()
+        row(title, "auf der Liste").assertIsDisplayed()
+        ui.shot("kalender-noch-einmal")
+        ui.onNodeWithText("Liste").performClick()
+        tap("3 Tage")
+        ui.onNodeWithText("Krautsalat · heute").assertIsDisplayed()
+        ui.onNodeWithText("$pasta · ", substring = true).assertDoesNotExist()
+        ui.onNodeWithText("4 Zwiebeln").assertDoesNotExist()
+        tap("7 Tage")
+        ui.onNodeWithText("$pasta · ${dayText(today(5))}").assertIsDisplayed()
+        ui.onNodeWithText("4 Zwiebeln").assertIsDisplayed()
     }
 
     /** Rechts steht, wie weit der Einkauf ist, statt „wie Rezept“. */

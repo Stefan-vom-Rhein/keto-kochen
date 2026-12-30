@@ -12,6 +12,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -34,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
@@ -241,15 +243,18 @@ private fun ListView(model: AppModel, onCalendar: () -> Unit) {
     var input by rememberSaveable { mutableStateOf("") }
     var editing by remember { mutableStateOf<ShoppingItem?>(null) }
     fun submit() { if (input.isNotBlank()) model.addText(input); input = "" }
+    val list = rememberLazyListState()
+    // Von selbst bliebe stehen, was gerade oben ist, und was davor dazukommt, wäre nicht zu sehen.
+    fun toTop() = list.requestScrollToItem(0)
     OutlinedTextField(input, { input = it }, Modifier.fillMaxWidth().padding(16.dp, 8.dp), singleLine = true,
         placeholder = { Text("z. B. 500 g Mehl") },
         trailingIcon = { IconButton(::submit, enabled = input.isNotBlank()) { Icon(Icons.Default.Add, "Hinzufügen") } },
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions { submit() })
-    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { Periods(model.listDays, model::chooseListDays) }
+    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { Periods(model.listDays) { model.chooseListDays(it); toTop() } }
     if (model.items.isEmpty() && model.missing == 0) return Hint("Die Liste ist leer. Trag etwas ein oder übernimm Gerichte aus Kalender und Rezepten.")
     Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterChip(model.byDish, { model.sortByDish(true) }, { Text("Nach Gericht") })
-        FilterChip(!model.byDish, { model.sortByDish(false) }, { Text("Nach Regal") })
+        FilterChip(model.byDish, { model.sortByDish(true); toTop() }, { Text("Nach Gericht") })
+        FilterChip(!model.byDish, { model.sortByDish(false); toTop() }, { Text("Nach Regal") })
     }
     val due = model.due
     val open = ShoppingList.groups(model.shown, model.byDish, due)
@@ -259,7 +264,7 @@ private fun ListView(model: AppModel, onCalendar: () -> Unit) {
     if (model.missing > 0) TextButton(onCalendar, Modifier.padding(horizontal = 4.dp)) {
         Text(count(model.missing, "Gericht", "Gerichte") + if (model.changed == model.missing) " im Kalender geändert" else " aus dem Kalender noch übernehmen")
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 80.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(bottom = 80.dp)) {
         if (open.isEmpty() && home.isEmpty()) item(key = "leer") { Hint(if (model.later > 0) "In den nächsten ${model.listDays} Tagen ist nichts fällig." else if (model.items.isEmpty()) "Die Liste ist leer." else "Nichts mehr offen.") }
         open.forEach { (title, group) ->
             val day = if (model.byDish) due[title] else null
@@ -439,7 +444,7 @@ private fun MealRow(meal: PlannedMeal, model: AppModel, onAssign: () -> Unit) {
         leadingContent = {
             if (done) Box(Modifier.size(48.dp), Alignment.Center) { Icon(if (purchase == Purchase.DONE) Icons.Default.Check else Icons.Default.ShoppingCart, null, tint = MaterialTheme.colorScheme.primary) }
             // Hier gibt es nichts einzukaufen.
-            else if (meal.preparation && !meal.hasRecipe) Box(Modifier.size(48.dp), Alignment.Center) { Icon(Icons.Default.DateRange, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+            else if (meal.preparation && !meal.hasRecipe) Box(Modifier.size(48.dp), Alignment.Center) { Icon(Plate, null, Modifier.testTag("Teller"), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
             else Checkbox(meal.selected, { model.toggleMeal(meal) }, enabled = meal.isOpen)
         },
         headlineContent = { Text(meal.event.title.ifBlank { "(ohne Titel)" }) },

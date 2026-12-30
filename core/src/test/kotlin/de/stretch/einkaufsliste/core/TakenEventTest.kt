@@ -141,12 +141,45 @@ class TakenEventTest {
     /** Aus dem Rezept auf die Liste gesetzt, im Kalender steht es auch. */
     @Test fun direktAusDemRezept() {
         val list = ShoppingList.addRecipe(ShoppingList.add(emptyList(), ingredients("1 Zwiebel")), ingredients("2 Zwiebeln\n1 Lauch"), "Quiche").check("Lauch")
-        val claimed = ShoppingList.claim(list, "Quiche", "2@9")
-        assertEquals(listOf(Share("", 1.0), Share("Quiche", 2.0, null, "2@9")), claimed.first { it.name == "Zwiebeln" }.shares)
+        val claimed = ShoppingList.claim(list, "Quiche", "2@9", 9)
+        assertEquals(listOf(Share("", 1.0), Share("Quiche", 2.0, 9, "2@9")), claimed.first { it.name == "Zwiebeln" }.shares)
         assertEquals(listOf(Share("Quiche", 1.0)), claimed.first { it.name == "Lauch" }.shares)
-        assertEquals(list, ShoppingList.claim(list, "Pasta", "2@9"))
-        // Ohne Tag ist es immer fällig, auch wenn der Termin verschoben wird.
-        assertEquals(list.map { it.amountText }, ShoppingList.follow(claimed) { if (it.event == "2@9") "2@20" to 20L else null }.mapNotNull { it.before(1) }.map { it.amountText })
+        assertEquals(list, ShoppingList.claim(list, "Pasta", "2@9", 9))
+        // Fällig ist, was zu keinem Termin gehört, und das andere zum Termin, auch wenn er verschoben wird.
+        fun due(list: List<ShoppingItem>, end: Long) = list.filter { !it.checked }.mapNotNull { it.before(end) }.text()
+        val moved = ShoppingList.follow(claimed) { if (it.event == "2@9") "2@20" to 20L else null }
+        assertEquals(listOf("3 Zwiebeln"), due(list, 1))
+        assertEquals(listOf(listOf("1 Zwiebel"), listOf("3 Zwiebeln")), listOf(9L, 10L).map { due(claimed, it) })
+        assertEquals(listOf(listOf("1 Zwiebel"), listOf("3 Zwiebeln")), listOf(20L, 21L).map { due(moved, it) })
+        // Zweimal für denselben Termin ist ein Anteil.
+        assertEquals(listOf(Share("", 1.0), Share("Quiche", 4.0, 9, "2@9")), ShoppingList.claim(ShoppingList.add(claimed, ingredients("2 Zwiebeln"), "Quiche"), "Quiche", "2@9", 9).first { it.name == "Zwiebeln" }.shares)
+    }
+
+    /** Schon gekauft und danach noch einmal auf die Liste gesetzt ist wieder offen. */
+    @Test fun nochEinmalAufDieListe() {
+        val event = TakenEvent("1@5", "Pasta", items = items(pasta))
+        fun state(list: List<ShoppingItem>, e: TakenEvent) = TakenEvent.purchase(listOf(e), list).label
+        val bought = items(pasta).check("Zwiebeln", "Petersilie", "Weißwein", "Penne")
+        // Das Gekaufte steht noch unter „Erledigt“ oder ist schon weggeräumt.
+        for ((list, e) in listOf(bought to event, bought.filter { !it.checked } to event.buy(bought))) {
+            fun again(text: String, dish: String = "Pasta") = ShoppingList.add(list, ingredients(text), dish, day = 5, event = "1@5")
+            assertEquals("gekauft", state(list, e))
+            assertEquals("auf der Liste", state(again(pasta), e))
+            assertEquals("auf der Liste", state(again(pasta.replace("2 Zwiebeln", "4 Zwiebeln")), e))
+            // Fehlt nur ein Teil, ist der Rest noch da.
+            assertEquals("teilweise gekauft", state(again("2 Zwiebeln"), e))
+            assertEquals("teilweise gekauft", state(again(pasta.replace("150 g", "50 g")), e))
+            assertEquals("teilweise gekauft", state(again(pasta).map { if (it.name == "Penne") it.copy(checked = true) else it }, e))
+            assertEquals("gekauft", state(again(pasta).map { it.copy(checked = !it.home) }, e))
+            // Eine andere Fassung heißt anders und ist trotzdem für diesen Termin.
+            assertEquals("gekauft", state(again("200 g Sahne", "Pasta (Sahne)"), e))
+            assertEquals("teilweise gekauft", state(again("200 g Sahne", "Pasta (Sahne)"), e.again("Pasta (Sahne)")))
+            assertEquals(e, e.again("Pasta"))
+        }
+        // Teilweise gekauft, und dann alles noch einmal
+        val some = items(pasta).check("Penne")
+        assertEquals("teilweise gekauft", state(some, event))
+        assertEquals("auf der Liste", state(ShoppingList.add(some, ingredients(pasta), "Pasta", day = 5, event = "1@5"), event))
     }
 
     /** Zutaten für zwei Salate kamen über „Salate vorbereiten“ auf die Liste. */
@@ -193,7 +226,7 @@ class TakenEventTest {
     }
 
     @Test fun hinUndZurueck() {
-        val all = listOf(TakenEvent("1@5", "Nudelpfanne", "Zutaten:\n- 2 Zwiebeln\n", 2, items(pasta), setOf("zwiebel", "penne")), TakenEvent("2@9", "", " mit Rand "), TakenEvent("3@-9"))
+        val all = listOf(TakenEvent("1@5", "Nudelpfanne", "Zutaten:\n- 2 Zwiebeln\n", 2, items(pasta), setOf("zwiebel", "penne"), setOf("Pasta (Sahne)")), TakenEvent("2@9", "", " mit Rand "), TakenEvent("3@-9"))
         assertEquals(all, TakenEvent.fromJson(JSONArray(TakenEvent.toJson(all).toString())))
         assertEquals(listOf("Pasta"), all[0].dishes)
         assertTrue(all[2].dishes.isEmpty())

@@ -409,9 +409,16 @@ class TakenTest {
         // In drei Wochen gibt es ihn noch einmal, und zum Buffet fehlt der Reissalat.
         assertEquals(mapOf("Abendessen: Lauchkuchen" to "auf der Liste", "Buffet" to null, "Linseneintopf" to null), states())
         assertEquals(listOf("Buffet", "Linseneintopf"), chosen())
-        // Ohne eigenen Tag bleiben die Zutaten bei jedem Zeitraum zu sehen.
-        model.chooseListDays(3)
-        assertEquals(3, model.shown.size)
+        // Was zu einem Gericht im Kalender gehört, richtet sich nach dessen Tag. Der Rest ist immer zu sehen.
+        assertEquals(mapOf("Lauchkuchen" to today(2)), model.due)
+        assertEquals(listOf("Lauchkuchen“ steht für ${dayText(today(2))} auf", "Linseneintopf“ steht auf", "Krautsalat“ steht auf").sorted(), model.messages.map { it.removePrefix("„").removeSuffix(" der Einkaufsliste.") }.sorted())
+        fun shown(days: Int): Set<String> { model.chooseListDays(days); return model.shown.map { it.name }.toSet() }
+        assertEquals(setOf("Lauch", "Linsen", "Weißkohl"), shown(3))
+        put(1, 5, "Abendessen: Lauchkuchen")
+        reload()
+        assertEquals(setOf("Linsen", "Weißkohl"), shown(3))
+        assertEquals(setOf("Lauch", "Linsen", "Weißkohl"), shown(7))
+        assertEquals("auf der Liste", states()["Abendessen: Lauchkuchen"])
         check("Lauch")
         model.removeChecked()
         assertEquals("gekauft", states()["Abendessen: Lauchkuchen"])
@@ -421,9 +428,104 @@ class TakenTest {
         reload()
         assertEquals("auf der Liste", model.purchase(model.meals.first { it.event.id == 4L })?.label)
         assertEquals(null, model.purchase(model.meals.first { it.event.id == 2L }))
+        assertEquals(setOf("Weißkohl"), shown(3))
+        model.chooseListDays(7)
         check("Linsen")
         reload()
         assertEquals("gekauft", model.purchase(model.meals.first { it.event.id == 4L })?.label)
+    }
+
+    private fun ref(title: String) = model.allRecipes().first { it.title == title }
+    private fun shown(days: Int): List<String> { model.chooseListDays(days); return model.shown.filter { !it.checked }.map { it.name }.sorted() }
+    /** Wie „Auf die Einkaufsliste“ im geöffneten Rezept */
+    private fun again() {
+        settle { model.opened != null }
+        model.opened!!.let { open -> model.addIngredients(open.choice.result().ingredientsFor(open.slot?.servings), open.choice.title, open.slot) }
+        model.opened = null
+    }
+
+    /** Eingekauft und dann noch einmal auf die Liste gesetzt: Es ist wieder offen, und zwar für den Tag im Kalender. */
+    @Test fun nochEinmalAufDieListe() {
+        val pasta = "Nudelpfanne mit Zwiebeln"
+        put(1, 5, "$pasta für 4 Personen")
+        put(2, 1, "Krautsalat", "1 Weißkohl")
+        put(3, 20, "Linseneintopf")
+        start(pasta to "150 g Penne", "Linseneintopf" to "300 g Linsen")
+        model.selectAll(true)
+        take()
+        model.chooseListDays(30)
+        check("Penne", "Weißkohl", "Linsen")
+        assertEquals(setOf("gekauft"), states().values.toSet())
+        // Aus dem Kalender geöffnet, und das Gekaufte steht noch unter „Erledigt“
+        model.openMeal(meal("$pasta für 4 Personen"))
+        again()
+        assertEquals("1 Zutat aus „$pasta“ für ${dayText(today(5))} hinzugefügt.", model.messages.last())
+        fun open() {
+            assertEquals(mapOf("$pasta für 4 Personen" to "auf der Liste", "Krautsalat" to "gekauft", "Linseneintopf" to "gekauft"), states())
+            assertEquals(listOf(emptyList(), listOf("Penne")), listOf(3, 7).map(::shown))
+            assertEquals(mapOf(pasta to today(5)), model.due)
+        }
+        open()
+        assertEquals(listOf("300 g Penne", "x 1 Weißkohl", "x 300 g Linsen", "x 300 g Penne"), items())
+        model.removeChecked()
+        open()
+        reload()
+        open()
+        start()
+        open()
+        check("Penne")
+        model.removeChecked()
+        assertEquals("gekauft", states()["$pasta für 4 Personen"])
+
+        // Aus der Rezeptliste, mit „Auf die Einkaufsliste“ im Rezept oder mit dem Einkaufswagen
+        model.open(ref(pasta))
+        again()
+        assertEquals("1 Zutat aus „$pasta“ für ${dayText(today(5))} hinzugefügt.", model.messages.last())
+        assertEquals(mapOf(pasta to today(5)), model.due)
+        // Für zwei statt vier Personen: Der Rest ist noch da.
+        assertEquals("teilweise gekauft", states()["$pasta für 4 Personen"])
+        model.addToList(ref(pasta))
+        settle()
+        assertEquals("„$pasta“ steht für ${dayText(today(5))} auf der Einkaufsliste.", model.messages.last())
+        open()
+        // Von der Überschrift der Liste geht es genauso zum Rezept.
+        model.openDish(pasta)
+        again()
+        open()
+        assertEquals(listOf("600 g Penne"), items())
+        // Doch nicht: Dann ist auch das weg, was dazukam.
+        model.release(meal("$pasta für 4 Personen"))
+        assertEquals(emptyList<String>(), items())
+        assertNull(states()["$pasta für 4 Personen"])
+
+        // Was erst in drei Wochen dran ist, kann aus der Rezeptliste auch für morgen sein, aus dem Kalender nicht.
+        model.addToList(ref("Linseneintopf"))
+        settle()
+        assertEquals("„Linseneintopf“ steht auf der Einkaufsliste.", model.messages.last())
+        assertEquals("gekauft" to listOf("Linsen"), states()["Linseneintopf"] to shown(3))
+        assertEquals(emptyMap<String, Long>(), model.due)
+        model.remove(model.items.single())
+        model.openMeal(meal("Linseneintopf"))
+        again()
+        assertEquals("auf der Liste" to emptyList<String>(), states()["Linseneintopf"] to shown(7))
+        assertEquals(listOf("Linsen"), shown(30))
+    }
+
+    /** Version 1.15 (18) ließ bei Zutaten direkt aus dem Rezept den Termin oder den Tag weg. */
+    @Test fun ohneTagAusVersion18() {
+        put(1, 5, "Quiche", "1 Lauch", "200 g Sahne")
+        put(2, 4, "Reissalat", "300 g Basmatireis")
+        start()
+        take()
+        check("Lauch", "Sahne", "Basmatireis")
+        model.removeChecked()
+        fun loose(dish: String, vararg names: String) = ShoppingList.add(emptyList(), names.map { IngredientParser.parseLine(it).single() }, dish)
+        val list = loose("Quiche", "1 Lauch", "200 g Sahne") + loose("Reissalat", "300 g Basmatireis").map { i -> i.copy(shares = i.shares.map { it.copy(event = key(2, 4)) }) }
+        Store(app).saveItems(list.mapIndexed { i, item -> item.copy(id = i + 1L) })
+        start()
+        assertEquals(mapOf("Quiche" to "auf der Liste", "Reissalat" to "auf der Liste"), states())
+        assertEquals(mapOf("Quiche" to today(5), "Reissalat" to today(4)), model.due)
+        assertEquals(listOf(emptyList(), listOf("Basmatireis", "Lauch", "Sahne")), listOf(3, 7).map(::shown))
     }
 
     /** Eine ältere Version las „Salate vorbereiten“ wie ein Gericht. Was darüber gekauft ist, gehört zu den Salaten. */

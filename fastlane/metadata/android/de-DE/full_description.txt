@@ -1,4 +1,4 @@
-Keto Kochen macht aus Rezepten eine Einkaufsliste und führt dich Schritt für Schritt durchs Kochen. 32 Rezepte sind schon dabei, 25 davon keto. Deine eigenen kommen dazu.
+Keto Kochen plant deine Woche, füllt daraus die Einkaufsliste und führt dich Schritt für Schritt durchs Kochen. 32 Rezepte sind schon dabei, 25 davon keto. Deine eigenen kommen dazu.
 
 <b>Rezepte</b>
 • Liest deinen Rezeptordner: Text, Markdown, HTML, Word, OpenDocument und PDF
@@ -6,8 +6,14 @@ Keto Kochen macht aus Rezepten eine Einkaufsliste und führt dich Schritt für S
 • Fragt nach, wenn es eine Wahl gibt: Pizza oder Focaccia, Parmesan oder Bergkäse
 • Sortiert nach Keto, Vegan und allem anderen, mit Suche und Favoriten
 
-<b>Einkaufsliste</b>
-• Füllt sich aus einem Rezept oder aus den Gerichten in deinem Kalender
+<b>Woche planen</b>
+• Du schreibst einen Wunsch, etwa „7 Tage keto für 2, Mittwoch Fisch“, und die App schlägt Gerichte aus deinen Rezepten vor
+• Erst wenn du zustimmst, kommen sie in deinen Kalender
+• Das rechnet dein Handy selbst, ohne KI und ohne Internet
+
+<b>Kalender und Einkaufsliste</b>
+• Übernimmt die Zutaten aus den Gerichten in deinem Kalender oder direkt aus einem Rezept
+• Zeigt im Kalender, was noch auf der Liste steht und was gekauft ist
 • Rechnet Mengen auf deine Personenzahl um und zählt gleiche Zutaten zusammen
 • Ordnet nach Gericht und Kochtag oder nach Supermarktregal
 • Trennt ab, was du bestimmt zu Hause hast, etwa Salz, Öl und Gewürze
@@ -15,6 +21,10 @@ Keto Kochen macht aus Rezepten eine Einkaufsliste und führt dich Schritt für S
 <b>Kochen</b>
 • Zeigt einen Schritt pro Seite mit den passenden Mengen
 • Macht aus Zeitangaben einen Timer und lässt den Bildschirm an
+
+<b>Eigene Server und Picnic, wenn du magst</b>
+• mailbox.org, Nextcloud oder dein eigener Server (WebDAV): Die App gleicht deine Rezepte damit ab
+• Picnic (DE, NL, FR): Mit deinem Konto findest du dort Rezepte und setzt die Zutaten auf deine Liste. Den Warenkorb fasst die App nicht an. Picnic ist ein unfreier Dienst ohne offizielle Schnittstelle
 
 <b>Deine Daten</b>
 • Kein Konto, keine Werbung, keine Statistik

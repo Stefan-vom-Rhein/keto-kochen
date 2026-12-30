@@ -1,0 +1,7 @@
+Erste Veröffentlichung auf GitHub
+• Woche planen: Wunsch eintippen, Vorschlag ansehen, in den Kalender eintragen
+• Der Kalender zeigt, was auf der Liste steht und was gekauft ist
+• Vorbereitungen im Kalender mit Teller statt Kästchen
+• Die Einkaufsliste richtet sich nach dem Kochtag, auch wenn du ein Gericht noch einmal daraufsetzt
+• Fassung wählen, etwa Pizza oder Focaccia
+• mailbox.org, Nextcloud, eigene Server und Picnic

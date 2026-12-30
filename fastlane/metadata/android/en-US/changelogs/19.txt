@@ -1,0 +1,7 @@
+First release on GitHub
+• Plan your week: type a wish, check the suggestion, add it to your calendar
+• The calendar shows what is on the list and what is bought
+• Preparations in the calendar: a plate instead of a checkbox
+• The shopping list follows the cooking day, even if you add a dish again
+• Pick a version, such as pizza or focaccia
+• mailbox.org, Nextcloud, your own server and Picnic

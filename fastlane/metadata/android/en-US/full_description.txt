@@ -1,4 +1,4 @@
-Keto Kochen turns recipes into a shopping list and guides you through cooking step by step. It comes with 32 recipes, 25 of them keto, and you can add your own. The app and its recipes are in German.
+Keto Kochen plans your week, fills the shopping list from it and guides you through cooking step by step. It comes with 32 recipes, 25 of them keto, and you can add your own. The app and its recipes are in German.
 
 <b>Recipes</b>
 • Reads your recipe folder: text, Markdown, HTML, Word, OpenDocument and PDF
@@ -6,8 +6,14 @@ Keto Kochen turns recipes into a shopping list and guides you through cooking st
 • Asks when there is a choice: pizza or focaccia, parmesan or mountain cheese
 • Sorts by keto, vegan and everything else, with search and favourites
 
-<b>Shopping list</b>
-• Fills up from a recipe or from the dishes in your calendar
+<b>Meal plan</b>
+• Type a wish in German, such as “7 Tage keto für 2, Mittwoch Fisch” (7 days keto for 2, fish on Wednesday), and the app suggests dishes from your recipes
+• Dishes only go into your calendar after you agree
+• Your phone does this on its own, without AI and without internet
+
+<b>Calendar and shopping list</b>
+• Takes ingredients from the dishes in your calendar or straight from a recipe
+• Shows in the calendar what is still on the list and what is bought
 • Scales amounts to your number of servings and adds up equal ingredients
 • Groups by dish and cooking day or by supermarket aisle
 • Sets aside what you probably have at home, such as salt, oil and spices
@@ -15,6 +21,10 @@ Keto Kochen turns recipes into a shopping list and guides you through cooking st
 <b>Cooking</b>
 • Shows one step per page with the matching amounts
 • Turns times into timers and keeps the screen on
+
+<b>Your own server and Picnic, if you like</b>
+• mailbox.org, Nextcloud or your own server (WebDAV): the app keeps your recipes in sync with it
+• Picnic (DE, NL, FR): with your account you can find recipes there and put the ingredients on your list. The app never touches your basket. Picnic is a non-free service without an official interface
 
 <b>Your data</b>
 • No account, no ads, no statistics

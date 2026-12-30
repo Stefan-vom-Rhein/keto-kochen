@@ -18,7 +18,7 @@ In ein Backup kommt, was du dafür anhakst. Zugangsdaten stehen nie darin.
 
 Damit du einen Kalender auswählen kannst, liest die App die Namen aller Kalender auf dem Handy und der Konten, zu denen sie gehören. Termine liest sie nur aus dem einen Kalender, den du auswählst: Titel, Beschreibung, Zeitpunkt und Wiederholung, höchstens drei Wochen zurück und 90 Tage voraus. Daran erkennt sie Gerichte und Zutaten.
 
-Setzt du ein Gericht auf die Einkaufsliste, merkt sich die App Titel und Beschreibung des Termins und welche Zutaten du abgehakt hast. So zeigt sie dir den Stand des Einkaufs und spätere Änderungen im Kalender. Das bleibt auf deinem Handy und kommt nur zusammen mit der Einkaufsliste ins Backup. Ist der Termin einen Monat vorbei, löscht die App es beim nächsten Lesen des Kalenders, außer es steht noch etwas davon auf der Liste.
+Setzt du ein Gericht auf die Einkaufsliste, merkt sich die App Titel und Beschreibung des Termins und welche Zutaten du abgehakt hast. Wählst du im Kalender „Schon gekauft“, merkt sie sich die Zutaten auch ohne Abhaken. So zeigt sie dir den Stand des Einkaufs und spätere Änderungen im Kalender. Das bleibt auf deinem Handy und kommt nur zusammen mit der Einkaufsliste ins Backup. Ist der Termin einen Monat vorbei, löscht die App es beim nächsten Lesen des Kalenders, außer es steht noch etwas davon auf der Liste.
 
 „Woche planen“ trägt Gerichte und Einkäufe in diesen Kalender ein, aber erst, wenn du zustimmst. Dabei ändert und löscht die App nur Gerichte, die sie selbst eingetragen hat. Auf Wunsch legt sie einen Kalender „Einkaufsliste“ an, der nur auf dem Handy liegt.
 

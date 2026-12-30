@@ -1,8 +1,8 @@
-<!-- Nur Umriss und Kern, für einfarbige Symbole -->
+<!-- Avocado für einfarbige Symbole. Gezeichnet von fastlane/zeichnen.py, dort ändern. GPL-3.0-or-later -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <group android:pivotX="54" android:pivotY="54" android:rotation="18">
-        <path android:fillColor="#FFFFFF" android:fillType="evenOdd" android:pathData="M54,23 C47.5,23 44.5,28 42.5,35 C40.5,42.5 33,48.5 33,62 C33,74.5 42,84 54,84 C66,84 75,74.5 75,62 C75,48.5 67.5,42.5 65.5,35 C63.5,28 60.5,23 54,23 Z M54,28 C50,28 48.2,32 46.6,37.5 C44.4,45 37.5,50.5 37.5,62 C37.5,72 44.8,79.5 54,79.5 C63.2,79.5 70.5,72 70.5,62 C70.5,50.5 63.6,45 61.4,37.5 C59.8,32 58,28 54,28 Z" />
-        <path android:fillColor="#FFFFFF" android:pathData="M54,53 a9.5,9.5 0 1,0 0,19 a9.5,9.5 0 1,0 0,-19 Z" />
-    </group>
+    <path android:fillColor="#FFFFFF" android:fillType="evenOdd" android:pathData="M35.19,46.89 A10.72,10.72 0 0,1 54.94,38.91 A23.83,23.83 0 0,0 64.31,48.33 A20.35,20.35 0 1,1 34.99,60.18 A23.83,23.83 0 0,0 35.19,46.89 Z M38.06,46.1 A7.74,7.74 0 0,1 52.32,40.34 A26.81,26.81 0 0,0 62.87,50.94 A17.37,17.37 0 1,1 37.84,61.05 A26.81,26.81 0 0,0 38.06,46.1 Z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M63.14,63.27 A9.13,9.13 0 0,1 46.21,70.11 A9.13,9.13 0 0,1 63.14,63.27 Z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M40.98,36.25 L40.09,30.07 L42.34,29.81 L43.65,35.17 Z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M42.8,34.12 A10.52,10.52 0 0,1 53.56,21.53 A10.52,10.52 0 0,1 42.8,34.12 Z" />
 </vector>
