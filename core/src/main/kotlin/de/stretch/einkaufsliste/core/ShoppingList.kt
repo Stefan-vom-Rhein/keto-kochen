@@ -27,6 +27,8 @@ data class ShoppingItem(
     val amountText get() = formatAmount(amount, unit)
     /** Gerichte, die den Posten brauchen */
     val sources: List<String> get() = shares.map { it.dish }.filter { it.isNotEmpty() }.distinct()
+    /** Selbst eingetragen, auch wenn Gerichte dasselbe brauchen */
+    val isOwn get() = sources.isEmpty() || shares.any { it.dish.isEmpty() }
 
     internal fun part(shares: List<Share>, amount: Double?) = copy(name = if (unit.isEmpty()) Plural.of(name, amount) else name, amount = amount, shares = shares)
 
@@ -262,18 +264,18 @@ object ShoppingList {
     const val OWN = "Selbst eingetragen"
 
     /**
-     * Offene Einkäufe in Gruppen: nach Gericht oder nach Supermarktbereich. [due] nennt zu Gerichten den Kochtag;
-     * was zuerst fällig ist, steht oben, der Rest folgt in der Reihenfolge des Hinzufügens.
+     * Offene Einkäufe in Gruppen: nach Gericht oder nach Supermarktbereich. [due] nennt zu Gerichten den Kochtag.
+     * Selbst Eingetragenes ist wichtig und zeitlos, es steht ganz oben. Dann kommt, was zuerst fällig ist, der Rest in der Reihenfolge des Hinzufügens.
      */
     fun groups(items: List<ShoppingItem>, byDish: Boolean, due: Map<String, Long> = emptyMap()): List<Pair<String, List<ShoppingItem>>> {
         val open = items.filter { !it.checked && !it.home }
         val aisle = compareBy<ShoppingItem>({ Categories.order.indexOf(it.category) }, { it.name.lowercase() })
         if (!byDish) return open.sortedWith(aisle).groupBy { it.category }.toList()
-        fun last(title: String) = when (title) { SHARED -> 1; OWN -> 2; else -> 0 }
+        fun rank(title: String) = when (title) { OWN -> 0; SHARED -> 2; else -> 1 }
         // Was mehrere Gerichte brauchen, muss zum ersten davon da sein.
-        fun title(sources: List<String>) = when (sources.size) { 0 -> OWN; 1 -> sources[0]; else -> sources.filter { it in due }.minByOrNull { due.getValue(it) } ?: SHARED }
-        return open.sortedBy { it.id }.groupBy { title(it.sources) }.toList()
-            .sortedWith(compareBy({ last(it.first) }, { due[it.first] ?: Long.MAX_VALUE })).map { (title, group) -> title to group.sortedWith(aisle) }
+        fun title(item: ShoppingItem) = if (item.isOwn) OWN else item.sources.run { singleOrNull() ?: filter { it in due }.minByOrNull { due.getValue(it) } ?: SHARED }
+        return open.sortedBy { it.id }.groupBy(::title).toList()
+            .sortedWith(compareBy({ rank(it.first) }, { due[it.first] ?: Long.MAX_VALUE })).map { (title, group) -> title to group.sortedWith(aisle) }
     }
 
     /** [day] schreibt den Kochtag hinter das Gericht. */

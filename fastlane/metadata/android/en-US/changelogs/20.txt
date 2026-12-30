@@ -1,0 +1,3 @@
+What you add yourself is now at the top of the shopping list
+• “Selbst eingetragen” (added by you) comes before the dishes from your calendar, also when you share the list
+• If a dish needs the same item, it appears there with the full amount and the note “auch für …” (also for …)

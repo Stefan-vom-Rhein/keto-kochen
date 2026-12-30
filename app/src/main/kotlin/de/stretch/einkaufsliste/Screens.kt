@@ -242,10 +242,13 @@ private fun ListTopBar(model: AppModel, onSettings: () -> Unit) {
 private fun ListView(model: AppModel, onCalendar: () -> Unit) {
     var input by rememberSaveable { mutableStateOf("") }
     var editing by remember { mutableStateOf<ShoppingItem?>(null) }
-    fun submit() { if (input.isNotBlank()) model.addText(input); input = "" }
     val list = rememberLazyListState()
     // Von selbst bliebe stehen, was gerade oben ist, und was davor dazukommt, wäre nicht zu sehen.
     fun toTop() = list.requestScrollToItem(0)
+    fun submit() {
+        if (input.isNotBlank()) { model.addText(input); if (model.byDish) toTop() }
+        input = ""
+    }
     OutlinedTextField(input, { input = it }, Modifier.fillMaxWidth().padding(16.dp, 8.dp), singleLine = true,
         placeholder = { Text("z. B. 500 g Mehl") },
         trailingIcon = { IconButton(::submit, enabled = input.isNotBlank()) { Icon(Icons.Default.Add, "Hinzufügen") } },
@@ -277,7 +280,7 @@ private fun ListView(model: AppModel, onCalendar: () -> Unit) {
                 // Steht das Gericht schon in der Überschrift, braucht es die Zeile darunter nicht.
                 val named = model.byDish && title in i.sources
                 val others = (if (named) i.sources - title else i.sources).joinToString()
-                ItemRow(i, model, if (named && others.isNotEmpty()) "auch für $others" else others) { editing = i }
+                ItemRow(i, model, if (others.isNotEmpty() && (named || title == ShoppingList.OWN)) "auch für $others" else others) { editing = i }
             }
         }
         if (home.isNotEmpty()) item(key = "zuhause") { HomeItems(home, model) }

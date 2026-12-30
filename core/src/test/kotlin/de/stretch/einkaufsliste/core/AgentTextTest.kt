@@ -61,8 +61,8 @@ class AgentTextTest {
         list = ShoppingList.addRecipe(list, listOf(Ingredient("Reis"), Ingredient("Paprika", 2.0), Ingredient("Salz")), "Pfanne")
         list = ShoppingList.addRecipe(list, listOf(Ingredient("Feta"), Ingredient("Paprika", 1.0)), "Auflauf")
         fun shape(byDish: Boolean) = ShoppingList.groups(list, byDish).map { (t, g) -> t to g.map { it.name } }
-        assertEquals(listOf("Pfanne" to listOf("Reis"), "Auflauf" to listOf("Feta"), ShoppingList.SHARED to listOf("Paprika"),
-            ShoppingList.OWN to listOf("Klebeband")), shape(true))
+        assertEquals(listOf(ShoppingList.OWN to listOf("Klebeband"), "Pfanne" to listOf("Reis"), "Auflauf" to listOf("Feta"),
+            ShoppingList.SHARED to listOf("Paprika")), shape(true))
         assertEquals(listOf("Obst & Gemüse", "Kühlregal", "Nudeln, Reis & Getreide", "Sonstiges"), shape(false).map { it.first })
         assertTrue("Für mehrere Gerichte\n- 3 Paprika" in ShoppingList.toText(list, true))
     }

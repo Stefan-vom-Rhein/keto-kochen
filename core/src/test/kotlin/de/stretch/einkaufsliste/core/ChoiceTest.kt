@@ -105,10 +105,10 @@ class ChoiceTest {
         items = ShoppingList.addRecipe(items, ing("Avocado"), "Bowl")
         items = ShoppingList.add(items, ing("Seife"))
         fun groups(due: Map<String, Long>) = ShoppingList.groups(items, true, due).map { (t, g) -> t to g.map { it.name } }
-        assertEquals(listOf("Quiche" to listOf("Lauch"), "Pasta" to listOf("Thunfisch"), "Bowl" to listOf("Avocado"), ShoppingList.SHARED to listOf("Sahne"), ShoppingList.OWN to listOf("Seife")), groups(emptyMap()))
-        // Zuerst Fälliges steht oben, Gemeinsames beim früheren Gericht, Undatiertes dahinter.
-        assertEquals(listOf("Pasta" to listOf("Thunfisch", "Sahne"), "Quiche" to listOf("Lauch"), "Bowl" to listOf("Avocado"), ShoppingList.OWN to listOf("Seife")), groups(mapOf("Quiche" to 20L, "Pasta" to 10L)))
-        assertTrue(ShoppingList.toText(items, true, mapOf("Pasta" to 10L)) { "Do" }.startsWith("Pasta (Do)\n- 1 Thunfisch\n- 2 Sahne\n\n"))
+        assertEquals(listOf(ShoppingList.OWN to listOf("Seife"), "Quiche" to listOf("Lauch"), "Pasta" to listOf("Thunfisch"), "Bowl" to listOf("Avocado"), ShoppingList.SHARED to listOf("Sahne")), groups(emptyMap()))
+        // Selbst Eingetragenes steht ganz oben, dann zuerst Fälliges, Gemeinsames beim früheren Gericht, Undatiertes dahinter.
+        assertEquals(listOf(ShoppingList.OWN to listOf("Seife"), "Pasta" to listOf("Thunfisch", "Sahne"), "Quiche" to listOf("Lauch"), "Bowl" to listOf("Avocado")), groups(mapOf("Quiche" to 20L, "Pasta" to 10L)))
+        assertTrue(ShoppingList.toText(items, true, mapOf("Pasta" to 10L)) { "Do" }.startsWith("Selbst eingetragen\n- 1 Seife\n\nPasta (Do)\n- 1 Thunfisch\n- 2 Sahne\n\n"))
         assertTrue("(" !in ShoppingList.toText(items, false, mapOf("Pasta" to 10L)) { "Do" })
     }
 
@@ -131,7 +131,19 @@ class ChoiceTest {
         assertEquals(planned, until(null))
         assertEquals(listOf("3 Zwiebeln", "100 g Sahne", "2 EL Öl", "1 Avocado", "Reis"), planned.mapNotNull { it.after(13) }.map { listOf(it.amountText, it.name).filter(String::isNotEmpty).joinToString(" ") })
         assertEquals(mapOf("Pasta" to 9L, "Quiche" to 11L), ShoppingList.due(until(13)))
-        assertEquals("Pasta (9)\n- 2 Zwiebeln\n- 200 g Sahne\n\nQuiche (11)\n- 1 Lauch\n\nSelbst eingetragen\n- Seife", ShoppingList.toText(until(13), true, ShoppingList.due(until(13))) { "$it" })
+        assertEquals("Selbst eingetragen\n- Seife\n\nPasta (9)\n- 2 Zwiebeln\n- 200 g Sahne\n\nQuiche (11)\n- 1 Lauch", ShoppingList.toText(until(13), true, ShoppingList.due(until(13))) { "$it" })
+    }
+
+    /** Auch was ein Gericht ebenfalls braucht, steht oben, sobald es selbst eingetragen ist. */
+    @Test fun selbstEingetragen() {
+        val items = ShoppingList.add(planned, listOf(Ingredient("Zwiebeln", 2.0), Ingredient("Öl", 1.0, "EL")))
+        fun groups(end: Long?) = items.mapNotNull { it.before(end) }.let { ShoppingList.groups(it, true, ShoppingList.due(it)) }.map { (t, g) -> t to g.map { "${it.amountText} ${it.name}".trim() } }
+        assertEquals(listOf(ShoppingList.OWN to listOf("7 Zwiebeln", "4 EL Öl", "Seife"), "Pasta" to listOf("300 g Sahne"), "Quiche" to listOf("1 Lauch"), "Bowl" to listOf("1 Avocado", "Reis")), groups(null))
+        // Haben die Gerichte noch Zeit, bleibt nur der eigene Anteil.
+        assertEquals(listOf(ShoppingList.OWN to listOf("2 Zwiebeln", "1 EL Öl", "Seife")), groups(9))
+        assertEquals(listOf("Pasta", "Quiche", "Bowl"), items.first { it.name == "Zwiebeln" }.sources)
+        // Nach Regal ändert sich nichts.
+        assertEquals(listOf("Obst & Gemüse", "Kühlregal", "Nudeln, Reis & Getreide", "Gewürze & Backen", "Haushalt"), ShoppingList.groups(items, false).map { it.first })
     }
 
     @Test fun abhakenImZeitraum() {

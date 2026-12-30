@@ -272,6 +272,8 @@ class CloudScreenTest {
             val model = ViewModelProvider(ui.activity)[AppModel::class.java]
             ui.onNodeWithText("Rezepte").performClick()
             ui.onNodeWithText("Cloud").performClick()
+            // Beim Laden sind die Knöpfe gesperrt.
+            ui.waitUntil(10_000) { ui.waitForIdle(); model.busy == 0 }
             ui.shot("cloud")
             ui.onNodeWithContentDescription("mailbox.org verbinden").performClick()
             ui.onNodeWithText("Anwendungspasswort").assertExists()

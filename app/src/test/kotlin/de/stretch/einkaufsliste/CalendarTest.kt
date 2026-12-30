@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -15,6 +16,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnySibling
 import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
@@ -24,6 +26,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.ViewModelProvider
 import de.stretch.einkaufsliste.core.Ingredient
 import de.stretch.einkaufsliste.core.ShoppingList
@@ -31,6 +34,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -486,6 +490,36 @@ class CalendarTest {
         ui.onNodeWithText("Nudeln, Reis & Getreide").assertHasNoClickAction()
         ui.onNodeWithText(heading).assertDoesNotExist()
         assertNull(model.opened)
+    }
+
+    /** Was über Textfeld und + kommt, steht über den Gerichten und ist gleich zu sehen. */
+    @Test fun selbstEingetragen() {
+        put(1, 1, "Quiche", "1 Lauch", "200 g Sahne", "3 Eier")
+        put(2, 2, "Curry", "300 g Basmatireis", "2 Zwiebeln", "1 Aubergine")
+        put(3, 3, "Auflauf", "500 g Kartoffeln", "150 g Gouda", "1 Brokkoli")
+        act { model.loadCalendar() }
+        act { model.importMeals() }
+        settle { model.items.size == 9 && model.messages.isEmpty() }
+        fun enter(text: String) { ui.onNode(hasSetTextAction()).performTextInput(text); ui.onNodeWithContentDescription("Hinzufügen").performClick(); settle() }
+        fun top(text: String) = ui.onNodeWithText(text).getUnclippedBoundsInRoot().top
+        val first = "Quiche · ${dayText(today(1))}"
+        ui.onNodeWithText(first).assertIsDisplayed()
+        enter("Batterien")
+        ui.onNodeWithText(ShoppingList.OWN).assertIsDisplayed()
+        assertTrue(top(ShoppingList.OWN) < top("Batterien") && top("Batterien") < top(first))
+
+        // Auch von weiter unten, und wenn ein Gericht dasselbe braucht.
+        scrollTo("500 g Kartoffeln")
+        ui.onNodeWithText(ShoppingList.OWN).assertIsNotDisplayed()
+        enter("100 g Sahne")
+        assertTrue(top(ShoppingList.OWN) < top("300 g Sahne") && top("300 g Sahne") < top(first))
+        ui.onNodeWithText("auch für Quiche").assertIsDisplayed()
+        ui.shot("liste-selbst-eingetragen")
+        assertEquals("Selbst eingetragen\n- 300 g Sahne\n- Batterien\n\nQuiche (${dayText(today(1))})", model.listText().substringBefore("\n- 1 Lauch"))
+
+        // Nach Regal gibt es den Abschnitt nicht.
+        tap("Nach Regal")
+        ui.onNodeWithText(ShoppingList.OWN).assertDoesNotExist()
     }
 
     @Test fun ohneRezept() {

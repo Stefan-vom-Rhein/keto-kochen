@@ -76,7 +76,7 @@ Steht dieselbe Zutatenliste innerhalb einer Woche in mehreren Terminen (Einkauf 
 
 Vorbereitungen haben einen Teller 🍽 statt des Kästchens und bringen nichts auf die Einkaufsliste. Am besten beginnt ihr Titel mit „Vorbereitung:“, zum Beispiel „Vorbereitung: Bohnen einweichen“. Auch „Salate vorbereiten“ oder „Tofu auftauen“ erkennt die App. Ist doch ein Gericht gemeint, tippst du den Termin an und ordnest ein Rezept zu.
 
-Die Liste lässt sich **nach Gericht** oder **nach Regal** (Supermarktbereich) ordnen. Nach Gericht steht oben, was als Nächstes gekocht
+Die Liste lässt sich **nach Gericht** oder **nach Regal** (Supermarktbereich) ordnen. Nach Gericht steht ganz oben, was du selbst eingetragen hast, auch wenn ein Gericht dasselbe braucht. Darunter kommt, was als Nächstes gekocht
 wird, mit dem Tag dahinter. Ein Tipp auf diese Überschrift öffnet das Rezept. Zutaten, die mehrere Gerichte brauchen, stehen mit der Gesamtmenge unter „Für mehrere Gerichte“.
 
 Oben wählst du den Zeitraum: 3, 7, 30 oder 90 Tage. Was später fällig ist, bleibt ausgeblendet, Überfälliges bleibt stehen. Es zählt der Tag im Kalender, auch wenn du das Rezept selbst auf die Liste setzt und das Gericht in den nächsten sieben Tagen geplant ist. Was zu keinem Termin gehört, ist immer zu sehen. „Leeren“ neben „Erledigt“ entfernt alles Abgehakte auf einmal.
