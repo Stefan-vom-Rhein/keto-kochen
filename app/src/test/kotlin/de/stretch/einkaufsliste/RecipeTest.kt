@@ -84,37 +84,88 @@ class RecipeTest {
     private val dough = "# Keto-Teig\n\n## Variante: Pizza\n\n### Zutaten für 2 Portionen\n\n- 200 g Mandelmehl\n- 60 g Parmesan oder Bergkäse\n- Salz\n\n### Zubereitung\n\n1. Teig kneten.\n2. 12 Minuten backen.\n\n" +
         "## Variante: Focaccia\n\n### Zutaten für 4 Portionen\n\n- 300 g Mandelmehl\n- 100 g Walnüsse\n\n### Zubereitung\n\n1. Teig kneten.\n2. Belegen.\n3. 20 Minuten backen."
 
+    private fun back() { ui.runOnUiThread { ui.activity.onBackPressedDispatcher.onBackPressed() }; settle() }
+    private fun gone(vararg texts: String) = texts.forEach { ui.onNodeWithText(it).assertDoesNotExist() }
+
+    /** Zwei Fassungen sind zwei Rezepte: Erst wird gewählt, dann gibt es Zutaten, Einkaufsliste und Schritte. */
     @Test fun fassungUndOder() {
         library(dough)
         openLibrary()
         ui.onNodeWithContentDescription("Keto-Teig auf die Einkaufsliste").performClick()
         settle { model.choosing != null }
-        assertEquals(emptyList<String>(), names())
+        ui.onNodeWithText("Welche Fassung?").assertIsDisplayed()
+        ui.onNodeWithText("Übernehmen").assertIsNotEnabled()
+        gone("Bergkäse")
+        ui.shot("fassung-einkaufsliste")
+        ui.onNodeWithText("Pizza").performClick()
         ui.onNodeWithText("Pizza").assertIsSelected()
+        gone("Welche Fassung?")
         ui.onNodeWithText("Bergkäse").performClick()
+        assertEquals(emptyList<String>(), names())
         ui.onNodeWithText("Übernehmen").performClick()
         settle { model.items.isNotEmpty() }
-        assertEquals(setOf("Mandelmehl", "Bergkäse", "Salz"), names().toSet())
+        assertEquals(setOf("200 g Mandelmehl", "60 g Bergkäse", "Salz"), model.items.map { "${it.amountText} ${it.name}".trim() }.toSet())
         assertEquals(listOf("Keto-Teig (Pizza)"), model.items.flatMap { it.sources }.distinct())
+        quiet()
 
-        // Im Rezept: nur die Zutaten der gewählten Fassung, die letzte Wahl ist gemerkt.
+        // Im Rezept genauso: Ohne Wahl gibt es weder Zutaten noch die Knöpfe dazu.
         ui.onNodeWithText("Keto-Teig").performClick()
+        settle { model.opened != null }
+        ui.onNodeWithText("Welche Fassung?").assertIsDisplayed()
+        ui.onNodeWithText("Rezept bearbeiten").assertIsDisplayed()
+        gone("200 g Mandelmehl", "300 g Mandelmehl", "Auf die Einkaufsliste", "Kochen")
+        ui.shot("fassung-rezept")
+        // Der Bergkäse vom letzten Mal ist gemerkt.
+        ui.onNodeWithText("Pizza").performClick()
         ui.onNodeWithText("60 g Bergkäse").assertExists()
         ui.onNodeWithText("Focaccia").performClick()
         ui.onNodeWithText("100 g Walnüsse").assertExists()
-        ui.onNodeWithText("60 g Bergkäse").assertDoesNotExist()
         ui.onNodeWithText("4 Pers.").assertExists()
+        gone("60 g Bergkäse", "200 g Mandelmehl")
+        ui.shot("fassung-gewaehlt")
+        // Die Wahl gilt auch nach dem Drehen und beim Kochen, danach zurück im Rezept immer noch.
+        ui.activityRule.scenario.recreate()
+        ui.onNodeWithText("Focaccia").assertIsSelected()
         ui.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Kochen"))
         ui.onNodeWithText("Kochen").performClick()
+        ui.onNodeWithText("Keto-Teig (Focaccia)").assertIsDisplayed()
         ui.onNodeWithText("Focaccia").assertIsSelected()
         ui.onNodeWithText("Los geht’s").performClick()
         ui.onNodeWithText("Schritt 1 von 3").assertIsDisplayed()
-        ui.runOnUiThread { model.cooking = null; model.opened = null }
+        back()
+        ui.onNodeWithText("Focaccia").assertIsSelected()
+        ui.onNodeWithText("100 g Walnüsse").assertExists()
+        back()
+
+        // Beim nächsten Mal fragt die App wieder.
         ui.onNodeWithContentDescription("Keto-Teig auf die Einkaufsliste").performClick()
         settle { model.choosing != null }
-        ui.onNodeWithText("Focaccia").assertIsSelected()
+        ui.onNodeWithText("Welche Fassung?").assertIsDisplayed()
+        ui.onNodeWithText("Übernehmen").assertIsNotEnabled()
         ui.onNodeWithText("Abbrechen").performClick()
         assertEquals(3, names().size)
+    }
+
+    @Test fun fassungBeimKochen() {
+        library(dough)
+        ui.onNodeWithText("Kochen").performClick()
+        ui.onNodeWithText("Keto-Teig").performClick()
+        settle { model.cooking != null }
+        ui.onNodeWithText("Keto-Teig").assertIsDisplayed()
+        ui.onNodeWithText("Welche Fassung?").assertIsDisplayed()
+        ui.onNodeWithText("Los geht’s").assertIsNotEnabled()
+        gone("200 g Mandelmehl", "300 g Mandelmehl")
+        ui.shot("fassung-kochen")
+        ui.onNodeWithText("Pizza").performClick()
+        ui.onNodeWithText("Keto-Teig (Pizza)").assertIsDisplayed()
+        ui.onNodeWithText("200 g Mandelmehl").assertIsDisplayed()
+        gone("100 g Walnüsse")
+        ui.onNodeWithText("Los geht’s").performClick()
+        ui.onNodeWithText("Schritt 1 von 2").assertIsDisplayed()
+        ui.onNodeWithText("Weiter").performClick()
+        ui.onNodeWithText("12 Minuten backen.").assertIsDisplayed()
+        ui.onNodeWithText("Fertig").performClick()
+        ui.onNodeWithText("Keto-Teig").assertIsDisplayed()
     }
 
     @Test fun faelligkeit() {

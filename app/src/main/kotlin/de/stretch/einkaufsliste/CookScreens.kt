@@ -36,8 +36,8 @@ fun CookView(model: AppModel) {
         if (planned.isNotEmpty()) item { Heading("Geplant") }
         planned.forEach { meal ->
             val day = format.format(Date(meal.event.begin))
-            if (meal.refs.isNotEmpty()) item { CookRow(meal.refTitle, day) { model.cook(meal) } }
-            else items(meal.inline.filterNot { AgentText.isExtra(it) }) { r -> CookRow(r.title, day) { model.cookPlanned(r, meal.servings) } }
+            if (meal.refs.isNotEmpty()) item { CookRow(model.titleOf(meal), day) { model.cook(meal) } }
+            else items(meal.inline.filterNot { AgentText.isExtra(it) }) { r -> CookRow(r.title, day) { model.cookPlanned(r, meal) } }
         }
         if (recipes.isNotEmpty()) {
             item { Heading("Alle Rezepte") }
@@ -79,21 +79,23 @@ fun CookingView(model: AppModel, session: CookingSession) {
                         }
                     }
                     VariantChoice(choice, change)
-                    Heading("Zutaten bereitstellen" + (session.servings?.let { " ($it Pers.)" } ?: ""))
-                    ingredients.forEachIndexed { i, ingredient ->
-                        fun toggle() { session.ready = if (i in session.ready) session.ready - i else session.ready + i }
-                        ListItem({ Text(ingredient.toString(), style = MaterialTheme.typography.titleLarge) }, Modifier.clickable { toggle() },
-                            leadingContent = { Checkbox(i in session.ready, { toggle() }) })
-                        IngredientChoice(choice, i, session.servings, change)
+                    if (!choice.needsVariant) {
+                        Heading("Zutaten bereitstellen" + (session.servings?.let { " ($it Pers.)" } ?: ""))
+                        ingredients.forEachIndexed { i, ingredient ->
+                            fun toggle() { session.ready = if (i in session.ready) session.ready - i else session.ready + i }
+                            ListItem({ Text(ingredient.toString(), style = MaterialTheme.typography.titleLarge) }, Modifier.clickable { toggle() },
+                                leadingContent = { Checkbox(i in session.ready, { toggle() }) })
+                            IngredientChoice(choice, i, session.servings, change)
+                        }
+                        if (steps.isEmpty()) Hint("Dieses Rezept enthält keine Zubereitung.")
                     }
-                    if (steps.isEmpty()) Hint("Dieses Rezept enthält keine Zubereitung.")
                 } else Step(steps[page - 1], page, steps.size, recipe.title, Cooking.mentioned(steps[page - 1], ingredients).map { it.toString() }) { model.messages += it }
             }
         }
         Row(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(12.dp)) {
             val size = Modifier.weight(1f).height(64.dp)
             if (page > 0) OutlinedButton({ session.page-- }, size) { Text("Zurück", style = MaterialTheme.typography.titleMedium) }
-            if (page < steps.size) Button({ session.page++ }, size) { Text(if (page == 0) "Los geht’s" else "Weiter", style = MaterialTheme.typography.titleMedium) }
+            if (page < steps.size || choice.needsVariant) Button({ session.page++ }, size, enabled = !choice.needsVariant) { Text(if (page == 0) "Los geht’s" else "Weiter", style = MaterialTheme.typography.titleMedium) }
             else Button({ model.cooking = null }, size) { Text("Fertig", style = MaterialTheme.typography.titleMedium) }
         }
     }

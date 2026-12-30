@@ -22,22 +22,36 @@ Die App ordnet Termine so zu:
 1. Zutaten in der Beschreibung (`Zutaten:` und darunter eine Zutat pro Zeile)
 2. Zeile `Rezept: Name` in der Beschreibung, sonst der Titel, verglichen mit allen Rezeptnamen
 
-Der Reiter **Kalender** zeigt nur Termine mit Zutaten, die noch nicht übernommen sind; die übrigen lassen sich einblenden. Die App schaut
-90 Tage voraus. „Aktualisieren“ bittet Android, den Kalender neu abzugleichen. Fehlt ein Termin, zuerst in der Kalender-App nachsehen, ob er dort steht.
+Der Reiter **Kalender** zeigt die Gerichte der nächsten 3, 7, 30 oder 90 Tage, weiter schaut die App nicht voraus. Andere Termine lassen sich einblenden.
+„Aktualisieren“ bittet Android, den Kalender neu abzugleichen. Fehlt ein Termin, zuerst in der Kalender-App nachsehen, ob er dort steht.
+
+Hake an, wofür du einkaufen willst, und tippe auf „Zutaten übernehmen“. Das Gericht bleibt danach stehen, und rechts siehst du, wie weit der Einkauf ist:
+
+| Rechts steht | Bedeutung |
+|---|---|
+| „wie Rezept“ oder „4 Pers.“ | Noch nicht übernommen. Antippen ändert die Personenzahl. Hast du schon alles, wählst du dort „Schon gekauft“ |
+| „auf der Liste“ | Die Zutaten stehen auf der Einkaufsliste |
+| „teilweise gekauft“ | Einige Zutaten sind abgehakt |
+| „gekauft“ | Es fehlt nichts mehr |
+
+Der Stand bleibt auch, wenn du auf der Einkaufsliste „Erledigt“ leerst. Übernommene Gerichte lassen sich nicht noch einmal auswählen. War es ein Versehen, tippst du rechts auf den Stand und nimmst das Gericht zurück.
+
+Ändern sich die Zutaten danach im Kalender, steht beim Gericht zum Beispiel „Geändert: 3 statt 2 Zwiebeln“. Übernimmst du es dann noch einmal, kommt nur der Unterschied auf die Liste.
+
+Nach seinem Termin bleibt ein Gericht noch drei Tage stehen, falls du es später kochst.
 
 „für 4 Personen“ im Titel rechnet die Mengen um. Gleiche Zutaten mit gleicher Einheit werden addiert.
-Schon übernommene Termine sind beim nächsten Mal abgewählt.
 
 Eintragen kann die App selbst, siehe [Woche planen](#woche-planen), oder ein Agent, siehe [Eigenen Agenten einbinden](#eigenen-agenten-einbinden).
 
-Steht dieselbe Zutatenliste in mehreren Terminen (Einkauf und Feier), zählt nur der erste.
+Steht dieselbe Zutatenliste innerhalb einer Woche in mehreren Terminen (Einkauf und Feier), zählt nur der erste.
 
-Vorbereitungen wie „Salate vorbereiten“ oder „Tofu auftauen“ gelten nicht als Gericht, ihre Beschreibung liest die App nicht. Ist doch ein Gericht gemeint, tippst du den Termin an und ordnest ein Rezept zu.
+Vorbereitungen stehen mit im Kalender, bringen aber nichts auf die Einkaufsliste. Am besten beginnt ihr Titel mit „Vorbereitung:“, zum Beispiel „Vorbereitung: Bohnen einweichen“. Auch „Salate vorbereiten“ oder „Tofu auftauen“ erkennt die App. Ist doch ein Gericht gemeint, tippst du den Termin an und ordnest ein Rezept zu.
 
 Die Liste lässt sich **nach Gericht** oder **nach Regal** (Supermarktbereich) ordnen. Nach Gericht steht oben, was als Nächstes gekocht
-wird, mit dem Tag dahinter. Zutaten, die mehrere Gerichte brauchen, stehen mit der Gesamtmenge unter „Für mehrere Gerichte“.
+wird, mit dem Tag dahinter. Ein Tipp auf diese Überschrift öffnet das Rezept. Zutaten, die mehrere Gerichte brauchen, stehen mit der Gesamtmenge unter „Für mehrere Gerichte“.
 
-Oben wählst du den Zeitraum: 3, 7, 30 oder 90 Tage. Was später fällig ist, bleibt ausgeblendet, Überfälliges bleibt stehen.
+Oben wählst du den Zeitraum: 3, 7, 30 oder 90 Tage. Was später fällig ist, bleibt ausgeblendet, Überfälliges bleibt stehen. „Leeren“ neben „Erledigt“ entfernt alles Abgehakte auf einmal.
 
 ## Woche planen
 
@@ -75,10 +89,9 @@ Die Vorlage der Anleitung: [agent.md](app/src/main/assets/agent.md)
 
 ## Alternativen
 
-- **Zutaten mit „oder“:** Bei `50 g Parmesan oder Bergkäse` fragt die App vor dem Übernehmen, was du nimmst. In der Zubereitung bleibt „oder“ einfach Text.
-- **Mehrere Fassungen in einer Datei:** Überschriften wie `## Variante: Pizza` mit eigener Zutatenliste ergeben eine Auswahl. Gemischt wird nie.
-
-Die letzte Wahl merkt sich die App.
+- **Zutaten mit „oder“:** Bei `50 g Parmesan oder Bergkäse` fragt die App vor dem Übernehmen, was du nimmst. Die letzte Wahl merkt sie sich. In der Zubereitung bleibt „oder“ einfach Text.
+- **Mehrere Fassungen in einer Datei:** Hat ein Rezept Überschriften wie `## Variante: Pizza` und `## Variante: Focaccia`, wählst du zuerst die Fassung. Erst dann zeigt die App Zutaten und Schritte, gemischt wird nie.
+  Nennt der Termin die Fassung schon, zum Beispiel „Keto-Teig Pizza“, fragt sie nicht.
 
 ## Kochen
 
@@ -126,7 +139,7 @@ Ein geteilter Text darf mehrere Gerichte enthalten:
 - `Einkaufsliste extra:` kommt nur auf die Einkaufsliste
 - „schon da“, „vorhanden“ oder „optional“ bei einer Zutat: Sie steht nur unter „Bestimmt zu Hause“
 
-Beispiel: [agent.txt](core/src/test/resources/agent.txt)
+Beispiel: [geteilter-text.txt](core/src/test/resources/geteilter-text.txt)
 
 ### Dateien aus einer Cloud-App
 

@@ -11,9 +11,9 @@ Kategorie: Keto · Zeit: 30 Minuten
 - 125 ml Rahm
 - 100 g körniger Frischkäse
 - 1 EL Butter
-- Muskatnuss
-- Salz
-- Pfeffer
+- 1 Prise Muskatnuss
+- 1 Prise Salz
+- 1 Prise Pfeffer
 
 ## Zubereitung
 

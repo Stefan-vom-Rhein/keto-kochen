@@ -1,6 +1,7 @@
 package de.stretch.einkaufsliste.core
 
 import java.text.Normalizer
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
@@ -15,40 +16,91 @@ object Planner {
 
     private val accents = Regex("""\p{M}""")
     private val separators = Regex("""[^a-z0-9]+""")
+    private val gaps = Regex("""[^\p{L}\p{N}]+""")
 
-    /** "Spätzle" und "Spaetzle" ergeben dasselbe Wort. */
-    fun tokens(text: String): Set<String> = Normalizer.normalize(
-        Normalizer.normalize(text, Normalizer.Form.NFC).lowercase().replace("ß", "ss").replace("ä", "ae").replace("ö", "oe").replace("ü", "ue"), Normalizer.Form.NFD)
-        .replace(accents, "").split(separators)
-        .filter { it.length > 1 && it !in stopWords && it.any(Char::isLetter) }.toSet()
+    /** "Spätzle" und "Spaetzle" ergeben dasselbe. */
+    private fun plain(text: String) = Normalizer.normalize(
+        Normalizer.normalize(text, Normalizer.Form.NFC).lowercase().replace("ß", "ss").replace("ä", "ae").replace("ö", "oe").replace("ü", "ue"), Normalizer.Form.NFD).replace(accents, "")
+
+    fun tokens(text: String): Set<String> = plain(text).split(separators).filter { it.length > 1 && it !in stopWords && it.any(Char::isLetter) }.toSet()
+
+    /** Suche: Jedes Wort muss vorkommen, auch mitten in einem anderen. Bindestriche, Leerzeichen und ß sind egal. */
+    fun finds(query: String, name: String): Boolean {
+        val (wanted, all) = listOf(query, name).map { plain(it).replace(gaps, " ").trim() }
+        return wanted.split(' ').all { it in all } || wanted.replace(" ", "") in all.replace(" ", "")
+    }
 
     /** 0..1; ab [THRESHOLD] gilt ein Rezept als Treffer. */
     fun score(event: String, title: String): Double = score(tokens(event), tokens(title))
 
+    /** Bis auf die Endung: "Frikadelle" und "Frikadellen", nicht aber "Pizza" und "Pizzabrötchen" */
+    internal fun same(x: String, y: String) = x == y || (min(x.length, y.length) >= 5 && abs(x.length - y.length) <= 3 && (x.startsWith(y) || y.startsWith(x)))
+
+    /** Was [word] von [all] nennt; zusammengeschrieben sind es zwei Wörter: "Pizzateig" nennt "Pizza" und "Teig". */
+    private fun named(word: String, all: Set<String>): List<String> = all.filter { same(word, it) }.ifEmpty {
+        all.filter { word.startsWith(it) }.firstNotNullOfOrNull { first -> all.firstOrNull { it != first && same(word.removePrefix(first), it) }?.let { listOf(first, it) } }.orEmpty()
+    }
+
+    /** Die Wörter aus [a], die auch in [b] vorkommen */
+    private fun common(a: Set<String>, b: Set<String>): Set<String> = a.filter { named(it, b).isNotEmpty() }.toSet() + b.flatMap { named(it, a) }
+
     private fun score(a: Set<String>, b: Set<String>): Double {
         if (a.isEmpty() || b.isEmpty()) return 0.0
-        fun same(x: String, y: String) = x == y || (min(x.length, y.length) >= 5 && (x.startsWith(y) || y.startsWith(x)))
-        val coverA = a.count { x -> b.any { same(x, it) } }.toDouble() / a.size
-        val coverB = b.count { x -> a.any { same(x, it) } }.toDouble() / b.size
+        val coverA = common(a, b).size.toDouble() / a.size
+        val coverB = common(b, a).size.toDouble() / b.size
         return 0.7 * max(coverA, coverB) + 0.3 * min(coverA, coverB)
     }
 
     const val THRESHOLD = 0.6
+    private const val EXACT = 0.99
 
     /** Derselbe Name bis auf Schreibweise und Endungen */
-    fun isSame(a: String, b: String): Boolean = score(a, b) > 0.99
+    fun isSame(a: String, b: String): Boolean = score(a, b) > EXACT
 
-    /** Zerlegt die Rezeptnamen nur einmal, auch wenn viele Termine verglichen werden. */
-    class Matcher<T>(candidates: List<T>, title: (T) -> String) {
-        private val known = candidates.map { it to tokens(title(it)) }
+    /** Nennt [title] alles, was in [dish] vorkommt? "Chili con Carne" passt zu "Chili", "Curry" nicht zu "Reissalat mit Curry". */
+    fun covers(title: String, dish: String): Boolean = tokens(dish).let { it.isNotEmpty() && common(it, tokens(title)).size == it.size }
 
-        fun best(event: String): T? {
-            val words = tokens(event)
-            return known.map { it.first to score(words, it.second) }.filter { it.second >= THRESHOLD }.maxByOrNull { it.second }?.first
+    /** [variant]: die Fassung des Rezepts, die der Termin nennt; null, wenn es keine oder mehrere sind */
+    data class Match<T>(val item: T, val variant: String?)
+
+    private class Known<T>(val item: T, title: String, val variants: List<String>) {
+        val words = tokens(title)
+        /** Ohne das, was nur näher bestimmt: In "Pizza-Omelett" geht es um ein Omelett. */
+        val heads = tokens(title.replace(rx("""\p{L}+-(?=\p{L})"""), ""))
+        val names = variants.map { tokens(it) }
+
+        /** Heißt eine Fassung wie das Rezept, ist sie damit noch nicht gemeint. */
+        fun variant(event: Set<String>): String? {
+            val hits = names.map { if (it == words) 0 else common(words + it, event).intersect(it).size }
+            val most = hits.maxOrNull() ?: return null
+            return if (most > 0 && hits.count { it == most } == 1) variants[hits.indexOf(most)] else null
+        }
+
+        fun score(event: Set<String>): Double {
+            val hits = common(words, event)
+            // Ein einzelnes Wort sagt sonst zu wenig: "Pizza" ist kein Pizza-Omelett, "Kaffee" keine Kaffee-Mousse.
+            if (hits.isEmpty() || event.size == 1 && hits.none { it in heads }) return 0.0
+            return (names + setOf(emptySet())).maxOf { score(event, words + it) }
         }
     }
 
-    fun <T> bestMatch(event: String, candidates: List<T>, title: (T) -> String): T? = Matcher(candidates, title).best(event)
+    /** "Mit Frischkäse" ergänzt nur das Gericht. Allein ist damit etwas anderes gemeint. */
+    private val addition = Regex("""^(?:mit|ohne|für|als|in|im|an|am|auf|aus|von|vom|nach|statt)\s""", RegexOption.IGNORE_CASE)
+
+    /** Zerlegt die Rezeptnamen nur einmal, auch wenn viele Termine verglichen werden. */
+    class Matcher<T>(candidates: List<T>, variants: (T) -> List<String> = { emptyList() }, title: (T) -> String) {
+        private val known = candidates.map { Known(it, title(it), variants(it)) }
+
+        /** Zuerst zählt, was genau so heißt: das Rezept, dann eine Fassung ("Pizza" vom Keto-Teig). Danach das ähnlichste Rezept. */
+        fun best(event: String): Match<T>? {
+            val words = tokens(event).ifEmpty { return null }
+            known.firstOrNull { score(words, it.words) > EXACT }?.let { return Match(it.item, it.variant(words)) }
+            for (k in known) k.names.indices.firstOrNull { !addition.containsMatchIn(k.variants[it]) && score(words, k.names[it]) > EXACT }?.let { return Match(k.item, k.variants[it]) }
+            return known.map { it to it.score(words) }.filter { it.second >= THRESHOLD }.maxByOrNull { it.second }?.first?.let { Match(it.item, it.variant(words)) }
+        }
+    }
+
+    fun <T> bestMatch(event: String, candidates: List<T>, title: (T) -> String): T? = Matcher(candidates, title = title).best(event)?.item
 
     /** Name des Gerichts: eine Zeile "Rezept: …" in der Beschreibung hat Vorrang vor dem Titel. */
     fun dishName(title: String, description: String): String =

@@ -85,6 +85,22 @@ class CleanTest {
         assertTrue("## Variante: Herzhaft\n\n### Zutaten für 2 Portionen\n\n- 2 Eier\n- 100 g Speck\n\n### Zubereitung\n\n1. Verrühren." in clean, clean)
     }
 
+    /** Tipps auf der Höhe der Fassungen gelten für alle, stehen aber nur einmal in der Datei. */
+    @Test fun tippsFuerAlleFassungen() {
+        fun variant(name: String, item: String, tip: String = "") = "## Variante: $name\n\n### Zutaten für 2 Portionen\n\n- 2 Eier\n- $item\n\n### Zubereitung\n\n1. Verrühren.\n2. Backen.\n$tip\n"
+        val head = "# Pfannkuchen\n\n"
+        val shared = "## Tipps\n\n- Schmeckt auch kalt.\n- Reste einfrieren.\n"
+        val own = "\n### Tipps\n\n- Mit Honig statt Zucker.\n"
+        val text = head + variant("Süß", "1 EL Zucker", own) + variant("Herzhaft", "100 g Speck") + shared
+        assertEquals(text, check("x", text))
+        fun tips(content: String) = RecipeParser.parse("x", content).variants.map { v -> listOf("Mit Honig", "Schmeckt auch kalt", "Reste").filter { it in v.steps.last() } }
+        assertEquals(listOf(listOf("Mit Honig", "Schmeckt auch kalt", "Reste"), listOf("Schmeckt auch kalt", "Reste")), tips(text))
+        // Eine Ebene tiefer gehören sie nur zur letzten Fassung.
+        val last = (head + variant("Süß", "1 EL Zucker") + variant("Herzhaft", "100 g Speck", own)).trimEnd() + "\n"
+        assertEquals(last, check("x", last))
+        assertEquals(listOf(emptyList(), listOf("Mit Honig")), tips(last))
+    }
+
     @Test fun oderBleibtErhalten() {
         val clean = check("Pasta", "Zutaten:\n- 50 g Parmesan oder Bergkäse\n- 2 EL Öl oder Butter\n\nZubereitung:\n- Mit Käse oder Kräutern bestreuen.")
         assertTrue("- 50 g Parmesan oder Bergkäse" in clean, clean)
@@ -100,6 +116,20 @@ class CleanTest {
         assertTrue(d.copy(title = "Pizza", diet = Diet.VEGAN).markdown.startsWith("# Pizza\n\nKategorie: Vegan · Zeit: 25 Minuten\n\n## Zutaten"))
         assertTrue(d.copy(diet = Diet.OTHER, body = "## Zutaten\n- 1 Ei").markdown == "# Keto-Pizza\n\n## Zutaten\n- 1 Ei\n")
         assertEquals("# Rezept\n\nKategorie: Keto\n\n## Zutaten\n- 1 Ei\n", RecipeDraft(" ", Diet.KETO, "## Zutaten\n- 1 Ei").markdown)
+    }
+
+    /** Auch was weder Keto noch Vegan ist, behält seine Kategorie. */
+    @Test fun kategorie() {
+        fun info(line: String) = check("Nudeln", "# Nudeln\n\n$line\n\n## Zutaten\n\n- 200 g Nudeln\n- 2 Eier\n\n## Zubereitung\n\n1. Kochen.").lines()[2]
+        for (line in listOf("Kategorie: Pasta · Zeit: 25 Minuten", "Kategorie: Herzhaft", "Kategorie: Keto · Zeit: 25 Minuten", "Zeit: 25 Minuten")) assertEquals(line, info(line))
+        assertEquals("Kategorie: Pasta, schnell · Zeit: 25 Minuten", info("**Kategorien:** Pasta, schnell | Zeit: 25 Min."))
+        assertEquals("## Zutaten", info(""))
+        // Beim Prüfen steht sie im Text. Wer dort „Vegan“ wählt, hat keine zwei.
+        val draft = RecipeDraft.of(RecipeParser.parse("Nudeln", "Kategorie: Pasta · Zeit: 25 Minuten\n\nZutaten:\n- 200 g Nudeln\n- 2 Möhren"))
+        assertEquals(Diet.OTHER to "Kategorie: Pasta · Zeit: 25 Minuten", draft.diet to draft.body.lines()[0])
+        assertEquals("Kategorie: Pasta · Zeit: 25 Minuten", draft.markdown.lines()[2])
+        assertEquals("Kategorie: Vegan · Zeit: 25 Minuten", draft.copy(diet = Diet.VEGAN).markdown.lines()[2])
+        assertEquals("# Nudeln\n\nKategorie: Vegan\n\n## Zutaten\n", RecipeDraft("Nudeln", Diet.VEGAN, "Kategorie: Pasta\n\n## Zutaten").markdown)
     }
 
     @Test fun zeiten() = assertEquals(listOf("25 Minuten", "1 Stunde 20 Minuten", "20-30 Minuten", null, "5 Minuten", null), listOf("Zubereitungszeit: ca. 25 Min.", "Gesamtzeit 1 Std. 20 Min", "Kategorie: Keto · Zeit: 20-30 Minuten",

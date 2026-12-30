@@ -13,10 +13,10 @@ Kategorie: Keto · Zeit: 35 Minuten
 - 1 EL Senf
 - 1 EL Apfelessig
 - ½ Zitrone
-- Paprikapulver
-- Pul Biber
-- Salz
-- Pfeffer
+- 1 Prise Paprikapulver
+- 1 Prise Pul Biber
+- 1 Prise Salz
+- 1 Prise Pfeffer
 
 ## Zubereitung
 

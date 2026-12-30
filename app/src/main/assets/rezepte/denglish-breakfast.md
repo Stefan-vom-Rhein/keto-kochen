@@ -12,9 +12,9 @@ Kategorie: Herzhaft · Zeit: 25 Minuten
 - 1 EL Butter
 - 1 EL Öl
 - 1 Bratwurstschnecke (optional)
-- Oregano
-- Salz
-- Pfeffer
+- 1 Prise Oregano
+- 1 Prise Salz
+- 1 Prise Pfeffer
 
 ## Zubereitung
 

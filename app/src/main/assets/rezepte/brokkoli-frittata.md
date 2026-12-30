@@ -11,8 +11,8 @@ Kategorie: Keto · Zeit: 25 Minuten
 - 20 g Schnittlauch
 - 1 Zitrone
 - 4 EL Olivenöl
-- Salz
-- Pfeffer
+- 1 Prise Salz
+- 1 Prise Pfeffer
 
 ## Zubereitung
 

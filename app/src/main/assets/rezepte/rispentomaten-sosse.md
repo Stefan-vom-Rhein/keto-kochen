@@ -9,9 +9,9 @@ Kategorie: Vegan · Zeit: 35 Minuten
 - 3 Knoblauchzehen
 - 3 Zweige Rosmarin
 - 6 EL Olivenöl
-- Italienische Kräuter
-- Salz
-- Pfeffer
+- 1 Prise Italienische Kräuter
+- 1 Prise Salz
+- 1 Prise Pfeffer
 
 ## Zubereitung
 

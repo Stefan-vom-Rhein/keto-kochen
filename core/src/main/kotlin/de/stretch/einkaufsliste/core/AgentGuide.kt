@@ -1,6 +1,6 @@
 package de.stretch.einkaufsliste.core
 
-/** Füllt die Vorlage agent.md für einen fremden Agenten mit dem aus, was in der App eingestellt ist. */
+/** Füllt die Vorlage app/src/main/assets/agent.md für einen fremden Agenten mit dem aus, was in der App eingestellt ist. Eine zweite Vorlage gibt es nicht. */
 object AgentGuide {
     /** Ort für neue Rezepte: [name] steht oben in der Übersicht, [how] erklärt dem Agenten den Weg dorthin. */
     data class Place(val name: String, val how: String)
@@ -10,7 +10,7 @@ object AgentGuide {
 
     /** [address]: Ordner auf dem Server als vollständige WebDAV-Adresse */
     fun cloud(product: String, folder: String, address: String) = Place("$product, Ordner „$folder“",
-        "Lege die Datei auf dem Server im Ordner „$folder“ ab. Per WebDAV geht das mit `PUT ${address.trimEnd('/')}/Keto-Gyros.md`, Sonderzeichen im Namen dabei wie in Webadressen üblich umschreiben " +
+        "Lege die Datei auf dem Server im Ordner „$folder“ ab. Per WebDAV geht das mit `PUT ${address.trimEnd('/')}/Gem%C3%BCselasagne.md`, Sonderzeichen im Namen dabei wie in Webadressen üblich umschreiben " +
             "(`ü` = `%C3%BC`, Leerzeichen = `%20`). Benutzername und App-Passwort bekommst du gesondert, sie stehen nicht in dieser Datei.")
 
     fun local(folder: String) = Place("Handy, Ordner „$folder“",

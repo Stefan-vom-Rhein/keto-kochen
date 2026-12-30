@@ -50,10 +50,43 @@ class ChoiceTest {
         assertEquals(emptyMap(), f.choose(0).options)
     }
 
+    /** Jede Fassung hat eigene Mengen. Solange keine gewählt ist, darf die App nichts davon benutzen. */
+    @Test fun erstDieFassung() {
+        val c = Choice(RecipeParser.parse("x", two))
+        assertTrue(c.needsVariant && c.isOpen)
+        // Auch wer die erste nimmt, hat gewählt. Was bei den Zutaten schon feststand, bleibt.
+        assertEquals(Choice(c.recipe, 0, isSure = true), c.choose(0))
+        assertEquals(mapOf(2 to 1), c.choose(1).choose(2, 1).choose(1).options)
+        for (n in 0..1) assertEquals(false, c.choose(n).needsVariant)
+        // Pizza ist damit fertig, bei der Focaccia bleibt "Olivenöl oder Butter" offen.
+        assertEquals(listOf(false, true), (0..1).map { c.choose(it).isOpen })
+        assertEquals(false, Choice(RecipeParser.parse("Pasta", "Zutaten:\n- 200 g Nudeln\n- 2 Eier")).needsVariant)
+    }
+
+    /** Auf der Einkaufsliste steht, welche Fassung es ist, und von dort führt der Name zu ihr zurück. */
+    @Test fun nameDerFassung() {
+        assertEquals("Avocadocreme (Mit Frischkäse)", Choice.title("Avocadocreme", "Mit Frischkäse"))
+        assertEquals("Keto-Teig für Pizza und Focaccia (Pizza)", Choice.title("Keto-Teig für Pizza und Focaccia", "Pizza"))
+        assertEquals("Vegane Pfannkuchen", Choice.title("Pfannkuchen", "Vegane Pfannkuchen"))
+        assertEquals("Pasta", Choice.title("Pizza oder Pasta", "Pasta", alone = true))
+        val r = RecipeParser.parse("x", two)
+        fun variant(vararg dishes: String) = Choice.variantOf(r, dishes.toList())
+        assertEquals(listOf("Pizza", "Focaccia"), r.variants.indices.map { variant("Salat", Choice(r, it).title) })
+        // So haben ältere Versionen es genannt.
+        assertEquals("Focaccia", variant("Focaccia"))
+        assertEquals(null, variant())
+        assertEquals(null, variant("Keto-Teig", "Pizza-Omelett"))
+    }
+
     @Test fun zweiGerichteImTermin() {
         val c = Choice(AgentText.either(listOf(RecipeParser.parse("Pizza", "- 1 Teig\n- 200 g Käse"), RecipeParser.parse("Pasta", "- 200 g Nudeln\n- 50 g Pesto"))))
         assertEquals("Pizza oder Pasta", c.recipe.title)
         assertEquals("Pasta", c.choose(1).result().title)
+        // Gibt es eines der Gerichte in zwei Fassungen, steht jede einzeln zur Wahl.
+        val three = Choice(AgentText.either(listOf(RecipeParser.parse("Pasta", "- 200 g Nudeln\n- 50 g Pesto"), RecipeParser.parse("x", two))))
+        assertEquals("Pasta oder Keto-Teig" to listOf("Pasta", "Keto-Teig (Pizza)", "Keto-Teig (Focaccia)"), three.recipe.title to three.recipe.variants.map { it.title })
+        assertEquals("Keto-Teig (Focaccia)" to "150 g Mandelmehl", three.choose(2).result().let { it.title to it.ingredients[0].toString() })
+        assertTrue(three.needsVariant)
     }
 
     @Test fun art() {
@@ -141,7 +174,7 @@ class ChoiceTest {
         assertEquals(listOf(null), ShoppingList.edit(rice, Ingredient("Reis", 500.0, "g"), rice.category).shares.map { it.amount })
 
         // Ein verschobener Termin nimmt seine Zutaten mit.
-        val moved = ShoppingList.follow(planned) { if (it == "3@17") "3@12" to 12L else null }
+        val moved = ShoppingList.follow(planned) { if (it.event == "3@17") "3@12" to 12L else null }
         assertEquals("5", moved.first { it.name == "Zwiebeln" }.before(13)!!.amountText)
         assertEquals(12L, ShoppingList.due(moved)["Bowl"])
         assertEquals(planned, ShoppingList.fromJson(ShoppingList.toJson(planned)))
@@ -152,6 +185,8 @@ class ChoiceTest {
         assertEquals(listOf("Seife"), withdraw(planned, "1@9", "2@11", "3@17").text())
         val bought = planned.map { it.copy(checked = it.name == "Avocado") }
         assertEquals(listOf("1 Avocado", "Seife"), withdraw(bought, "1@9", "2@11", "3@17").text())
+        // Nimmt der Nutzer das Gericht selbst zurück, geht auch Abgehaktes.
+        assertEquals(listOf("Seife"), ShoppingList.withdraw(bought, all = true) { true }.text())
         assertEquals(planned, withdraw(planned, "9@9"))
         // Ohne bekannte Teilmengen bleibt lieber zu viel stehen als zu wenig.
         val unknown = listOf(planned.first { it.name == "Zwiebeln" }.let { i -> i.copy(shares = i.shares.map { it.copy(amount = null) }) })

@@ -113,6 +113,7 @@ object IngredientParser {
     private val spaces = Regex("""\s+""")
     private val parens = Regex("""\([^)]*\)""")
 
+    internal fun isUnit(word: String) = word in units
     fun hasBullet(line: String) = bullet.containsMatchIn(line)
     /** Entfernt Aufzählungszeichen, auch hinter einer Schrittnummer ("3. -Zwiebeln"). */
     fun stripBullet(line: String) = line.replace(numbered, "").replace(bullet, "").trim()

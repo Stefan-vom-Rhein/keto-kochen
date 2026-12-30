@@ -33,6 +33,15 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
 
+/** Die Vorlage, von Hand ausgefüllt. [place] null: Es ist kein Ort angehakt. */
+private fun filled(app: Application, calendar: String, place: String?): String {
+    val chat = "Schreibe das Rezept vollständig als Text in den Chat, genau im Format oben und ohne Einleitung. Dein Nutzer teilt den Text auf dem Handy mit der App, sie prüft und speichert ihn."
+    val local = "Läufst du auf dem Handy oder auf einem Gerät, das diesen Ordner abgleicht, speichere die Datei direkt im Ordner „wurzel“. Fehlt dir der Zugriff, bitte deinen Nutzer, " +
+        "dir genau diesen Ordner freizugeben, unter GrapheneOS über „Storage Scopes“ in den App-Einstellungen."
+    return File("src/main/assets/agent.md").readText().replace("{APP}", app.getString(R.string.app_name)).replace("{KALENDER}", "„$calendar“").replace("{ABLAGE}", place ?: "als Text im Chat")
+        .replace("{WEGE}", if (place == null) "- **Als Text im Chat:** $chat" else "- **$place:** $local\n- **Kommst du dort nicht heran:** $chat")
+}
+
 /** Wer in den Kalender einträgt, wohin ein fremder Agent Rezepte legt und was in seiner Anleitung steht. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -62,7 +71,7 @@ class AgentTest {
         assertEquals(setOf(Source.SERVER), model.agentPlaces)
         val guide = model.agentGuide()
         assertEquals("- **Rezepte:** 127.0.0.1, Ordner „Rezepte/Süßes & mehr“", line(guide))
-        assertTrue(guide, "`PUT ${server.url}/dav/Rezepte/S%C3%BC%C3%9Fes%20&%20mehr/Keto-Gyros.md`" in guide)
+        assertTrue(guide, "`PUT ${server.url}/dav/Rezepte/S%C3%BC%C3%9Fes%20&%20mehr/Gem%C3%BCselasagne.md`" in guide)
         assertTrue("„${app.getString(R.string.app_name)}“" in guide)
         assertFalse(Regex("""\{\p{Lu}+}""").containsMatchIn(guide))
         for (secret in listOf("streng-geheim", "adresspasswort", "nutzer:")) assertFalse(secret, secret in guide)
@@ -78,6 +87,23 @@ class AgentTest {
         assertEquals("- **Rezepte:** Handy, Ordner „wurzel“", line(model.agentGuide()))
         model.setAgentPlace(Source.LOCAL, false)
         assertEquals("- **Rezepte:** als Text im Chat", line(model.agentGuide()))
+    }
+
+    /** Was der Agent bekommt, ist Wort für Wort die eine Vorlage, mit den Namen dieses Nutzers darin. */
+    @Test fun genauDieseVorlage() {
+        assertEquals(listOf("agent.md"), app.assets.list("")!!.filter { "agent" in it.lowercase() })
+        Robolectric.setupContentProvider(FakeCalendar::class.java, "com.android.calendar")
+        shadowOf(app).grantPermissions(android.Manifest.permission.READ_CALENDAR)
+        Store(app).apply { calendar = 7L; folder = fakeFolder(File(app.cacheDir, "vorlage")); agent = Agent.OTHER; agentPlaces = setOf(Source.LOCAL) }
+        val model = model()
+        waitUntil { model.calendars.isNotEmpty() && model.busy == 0 }
+        assertEquals(filled(app, "Essen", "Handy, Ordner „wurzel“"), model.agentGuide())
+        // Ein anderer Kalender und kein Ordner mehr: Die Anleitung geht mit.
+        model.chooseCalendar(9L)
+        model.setAgentPlace(Source.LOCAL, false)
+        waitUntil { model.busy == 0 }
+        assertEquals(filled(app, "einkaufsliste", null), model.agentGuide())
+        FakeCalendar.reset()
     }
 
     @Test fun imBackup() {
@@ -149,6 +175,7 @@ class AgentScreenTest {
         val text = shared.getStringExtra(Intent.EXTRA_TEXT)!!
         assertEquals(Intent.ACTION_SEND, shared.action)
         assertTrue("- **Kalender:** „Essen“\n- **Rezepte:** Handy, Ordner „wurzel“\n" in text)
+        assertEquals(filled(app, "Essen", "Handy, Ordner „wurzel“"), text)
 
         ui.onNodeWithText("Kopieren").performClick()
         ui.waitForIdle()

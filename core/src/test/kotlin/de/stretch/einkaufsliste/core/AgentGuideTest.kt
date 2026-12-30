@@ -15,37 +15,67 @@ class AgentGuideTest {
 
     private val template = File("../app/src/main/assets/agent.md").readText()
 
+    /** Jedes Beispiel der Anleitung, einmal so gelesen, wie die App es im Kalender oder als Datei findet */
     @Test fun anleitung() {
         val texts = Regex("```text\n(.*?)```", RegexOption.DOT_MATCHES_ALL).findAll(template).map { it.groupValues[1].trim() }.toList()
-        assertEquals(6, texts.size)
-        val (title, list, shop, wanted, file) = texts
+        assertEquals(7, texts.size)
+        val (title, list, task, shop, wanted) = texts
 
         // Ein Gericht mit seinen Zutaten
+        assertEquals("Linsensuppe", title)
         for (text in listOf(list, list.replace("\n", "<br>"), list.lines().joinToString("\n") { "- $it" }, list.replace("\n", ", "))) {
             val r = Planner.inlineRecipes(title, text).single()
-            assertEquals("Nudelsalat", r.title)
-            assertEquals(listOf(listOf("300 g Gabelspaghetti", "1 Glas Miracel Whip Vegan", "2 Paprika", "1 Dose Mais", "50 g Parmesan oder Bergkäse"), listOf("200 g Tofu", "Salz")), r.ingredients.split())
-            assertEquals(listOf("Parmesan", "Bergkäse"), r.ingredients[5].options.map { it.name })
+            assertEquals(title, r.title)
+            assertEquals(listOf(listOf("250 g Linsen", "2 Möhren", "200 g Kartoffeln oder Süßkartoffeln"), listOf("1 l Gemüsebrühe", "1 Bund Petersilie", "1 Prise Salz")), r.ingredients.split())
+            assertEquals(listOf("Kartoffeln", "Süßkartoffeln"), r.ingredients[2].options.map { it.name })
             assertEquals(emptyList(), RecipeParser.steps(r.text))
         }
-        assertEquals(4, RecipeParser.servings(title))
+        assertEquals(title to 4, "$title für 4 Personen".let { Planner.cleanTitle(it) to RecipeParser.servings(it) })
+        assertFalse(Planner.isPreparation(title) || Planner.isErrand(list))
+
+        // Eine Vorbereitung bringt nichts auf die Liste.
+        assertTrue(task.startsWith("Vorbereitung: ") && Planner.isPreparation(task), task)
 
         // Einkäufe ohne Gericht: Auch was kein Lebensmittel ist, kommt auf die Liste.
+        assertTrue(Planner.isErrand(wanted))
         val buy = Planner.inlineRecipes(shop, wanted).single()
-        assertEquals("Drogerie" to listOf("2 Packungen Klopapier", "Katzenfutter"), buy.title to buy.ingredients.map { it.toString() })
+        assertEquals("Drogerie" to listOf("2 Packungen Klopapier", "Spülmittel"), buy.title to buy.ingredients.map { it.toString() })
         assertEquals(emptyList(), buy.ingredients.filter { ShoppingList.isHome(it) })
 
         // Ein Rezept als Datei: genau so schreibt es auch die App.
+        val file = texts[5]
         val recipe = RecipeParser.parse("Datei", file)
-        assertEquals(listOf("Keto-Gyros", 1, Diet.KETO, 9), listOf(recipe.title, recipe.servings, Diet.of(recipe.title, recipe), recipe.ingredients.size))
-        assertEquals(listOf("griechischer Joghurt", "Tsatsiki"), recipe.ingredients[4].options.map { it.name })
+        assertTrue("`# ${recipe.title}` steht in der ersten Zeile von `${recipe.title}.md`" in template)
+        assertEquals(listOf("Gemüselasagne", 2, "60 Minuten", 10), listOf(recipe.title, recipe.servings, RecipeParser.time(recipe.text), recipe.ingredients.size))
+        assertEquals(listOf("Parmesan", "Bergkäse"), recipe.ingredients[5].options.map { it.name })
+        assertEquals(listOf("Pinienkerne"), recipe.ingredients.filter { it.optional }.map { it.name })
+        assertEquals(listOf("1 Prise Salz", "1 Prise Pfeffer"), recipe.ingredients.takeLast(2).map { it.toString() })
         assertEquals(listOf(false, false, false, false, false, true), recipe.steps.map { RecipeParser.isTips(it) })
+        assertEquals(recipe.ingredients.toSet(), recipe.steps.flatMap { Cooking.mentioned(it, recipe.ingredients) }.toSet())
         assertEquals(file, recipe.toCleanMarkdown().trim())
 
-        // Mehrere Fassungen in einer Datei
-        val dough = RecipeParser.parse("Datei", texts[5])
-        assertEquals("Keto-Teig" to listOf("Focaccia", "Pizza"), dough.title to dough.variants.map { it.title })
-        assertEquals(listOf(2 to 2, 2 to 2), dough.variants.map { it.ingredients.size to it.steps.size })
+        // Mehrere Fassungen in einer Datei: Die App fragt, außer der Termin nennt die Fassung.
+        val cakes = RecipeParser.parse("Datei", texts[6])
+        assertEquals("Pfannkuchen" to listOf("Süß", "Herzhaft"), cakes.title to cakes.variants.map { it.title })
+        assertEquals(listOf(4 to 2, 5 to 2), cakes.variants.map { it.ingredients.size to it.steps.size })
+        assertTrue(Choice(cakes).needsVariant)
+        assertEquals(texts[6], cakes.toCleanMarkdown().trim())
+        val named = Regex("zum Beispiel `(${cakes.title}[^`]*)`, fragt sie nicht").find(template)!!.groupValues[1]
+        assertEquals("Herzhaft", Planner.Matcher(listOf(cakes), { r -> r.variants.map { it.title } }) { it.title }.best(named)?.variant)
+
+        // Jede genannte Einheit kennt die App.
+        val units = Regex("Einheiten: ([^.]+)\\.").find(template)!!.groupValues[1].split(", ")
+        assertTrue(units.size > 10)
+        for (unit in units) IngredientParser.parseLine("- 2 $unit Testzutat").single().let { assertTrue(it.name == "Testzutat" && it.amount != null && it.unit.isNotEmpty(), unit) }
+    }
+
+    /** Eine zweite Vorlage würde irgendwann veralten. Persönliches gehört in keine, denn jeder Nutzer bekommt dieselbe. */
+    @Test fun nurEineVorlage() {
+        val project = File("..")
+        val files = project.walk().onEnter { it == project || it.name != "build" && !it.name.startsWith(".") }.filter { it.isFile && it.extension in setOf("md", "txt") && it.name.startsWith("agent", true) }
+        assertEquals(listOf("app/src/main/assets/agent.md"), files.map { it.relativeTo(project).invariantSeparatorsPath }.toList())
+        assertNull(Regex("Keto[ -]Kochen|Muse|@|http|Passwort").find(template)?.value)
+        assertEquals(setOf("{APP}", "{KALENDER}", "{ABLAGE}", "{WEGE}"), Regex("""\{[^}]*}""").findAll(template).map { it.value }.toSet())
     }
 
     @Test fun ausgefuellt() {
@@ -53,7 +83,7 @@ class AgentGuideTest {
         val text = AgentGuide.fill(template, "Kochen", "Essen", places)
         assertEquals(false, Regex("""\{\p{Lu}+}""").containsMatchIn(text))
         assertTrue("- **Kalender:** „Essen“\n- **Rezepte:** Google Drive, Ordner „Rezepte“ oder Nextcloud, Ordner „Rezepte/Keto“\n" in text)
-        assertTrue("`PUT https://cloud.example.org/remote.php/dav/files/ich/Rezepte/Keto/Keto-Gyros.md`" in text)
+        assertTrue("`PUT https://cloud.example.org/remote.php/dav/files/ich/Rezepte/Keto/Gem%C3%BCselasagne.md`" in text)
         assertTrue("- **Kommst du dort nicht heran:** Schreibe das Rezept" in text)
         // Ohne eingerichteten Ort bleibt der Weg über den Chat.
         assertTrue("- **Rezepte:** als Text im Chat\n" in AgentGuide.fill(template, "Kochen", "Essen", emptyList()))
@@ -104,7 +134,7 @@ class AgentGuideTest {
     @Test fun nurName() {
         assertEquals("Feta Spinat Muffins", Planner.dishName("Abendessen", "Rezept: Feta Spinat Muffins"))
         assertEquals("Feta Spinat Muffins", Planner.bestMatch("Feta Spinat Muffins", listOf("Avocadocreme", "Feta Spinat Muffins")) { it })
-        for (task in listOf("Grill-Salate vorbereiten: Tofu auftauen, einkaufen", "Tofu auftauen", "Vorbereitung Grillfest", "Grillfest: Bohnen einweichen", "Lachs rausholen", "Salate vorbereiten!"))
+        for (task in listOf("Grill-Salate vorbereiten: Tofu auftauen, einkaufen", "Tofu auftauen", "Vorbereitung Grillfest", "Grillfest: Bohnen einweichen", "Lachs rausholen", "Salate vorbereiten!", "Vorbereitung: Tofu auftauen", "Vorbereitung: Nudelsalat", "vorbereitung : Chili, Quiche"))
             assertTrue(Planner.isPreparation(task), task)
         for (dish in listOf("Nudelsalat für 4 Personen", "Curry, vorher Tofu auftauen", "Lasagne (Vorbereitung 20 Minuten)", "Eingelegte Gurken", "Abendessen: Lasagne", "Einkaufsliste: Drogerie", "Einkaufen", "Drogerie"))
             assertFalse(Planner.isPreparation(dish), dish)

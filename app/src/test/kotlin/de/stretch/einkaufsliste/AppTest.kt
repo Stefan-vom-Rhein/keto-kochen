@@ -94,7 +94,7 @@ class AppTest {
         val store = Store(model.getApplication())
         ui.waitUntil(15_000) { ui.waitForIdle(); model.busy == 0 }
         ui.runOnUiThread { model.clear(); model.recipes(Source.LIBRARY).forEach { model.setHidden(it, true) } }
-        val text = File("../core/src/test/resources/agent.txt").readText()
+        val text = File("../core/src/test/resources/geteilter-text.txt").readText()
         ui.runOnUiThread {
             InstrumentationRegistry.getInstrumentation()
                 .callActivityOnNewIntent(ui.activity, Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text))

@@ -9,9 +9,9 @@ Kategorie: Keto · Zeit: 35 Minuten
 - 100 g Frischkäse
 - 100 ml Sahne
 - 40 g geriebener Käse
-- Salz
-- Pfeffer
-- Muskatnuss
+- 1 Prise Salz
+- 1 Prise Pfeffer
+- 1 Prise Muskatnuss
 
 ## Zubereitung
 

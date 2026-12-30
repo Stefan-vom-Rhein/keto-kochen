@@ -10,8 +10,8 @@ Kategorie: Salat · Zeit: 15 Minuten
 - 100 g Walnüsse
 - 3 EL Olivenöl
 - 1 EL heller Balsamico oder Kräuteressig
-- Salz
-- Pfeffer
+- 1 Prise Salz
+- 1 Prise Pfeffer
 
 ## Zubereitung
 

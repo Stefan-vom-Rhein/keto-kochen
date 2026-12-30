@@ -10,10 +10,10 @@ Kategorie: Vegan · Zeit: 15 Minuten und 2 Stunden Kühlzeit
 - 3 EL Tomatenmark
 - 1 EL Olivenöl
 - ½ Knoblauchzehe
-- Paprikapulver
-- Rauchsalz
-- Salz
-- Pfeffer
+- 1 Prise Paprikapulver
+- 1 Prise Rauchsalz
+- 1 Prise Salz
+- 1 Prise Pfeffer
 
 ## Zubereitung
 

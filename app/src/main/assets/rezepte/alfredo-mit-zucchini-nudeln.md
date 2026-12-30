@@ -9,8 +9,8 @@ Kategorie: Keto · Zeit: 25 Minuten
 - 50 g Parmesan
 - 20 g Butter
 - 50 g Spaghetti (optional)
-- Salz
-- Pfeffer
+- 1 Prise Salz
+- 1 Prise Pfeffer
 
 ## Zubereitung
 

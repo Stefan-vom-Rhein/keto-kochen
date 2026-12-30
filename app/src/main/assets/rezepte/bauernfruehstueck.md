@@ -9,9 +9,9 @@ Kategorie: Keto · Zeit: 30 Minuten
 - 1 kleine Zwiebel
 - 2 EL Butter
 - 4 Eier
-- Salz
-- Pfeffer
-- Muskatnuss
+- 1 Prise Salz
+- 1 Prise Pfeffer
+- 1 Prise Muskatnuss
 
 ## Zubereitung
 

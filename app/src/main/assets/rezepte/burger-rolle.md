@@ -25,8 +25,8 @@ Kategorie: Keto · Zeit: 45 Minuten
 - 1 EL Olivenöl
 - 1 TL Senf
 - 1 Knoblauchzehe
-- Salz
-- Pfeffer
+- 1 Prise Salz
+- 1 Prise Pfeffer
 
 ## Zubereitung
 

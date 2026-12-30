@@ -27,6 +27,17 @@ class CookingTest {
         assertEquals(listOf(Cooking.Timer("25 Min.", 1500)), Cooking.timers(steps[2]))
     }
 
+    /** Größe und Packung sagen nichts über die Zutat, und wer genau genannt ist, geht vor. */
+    @Test fun genannteZutaten() {
+        val all = listOf("400 g Rinderhackfleisch", "4 kleine Zwiebeln", "3 kleine Dosen Tomatenmark", "1 Dose stückige Tomaten", "2 Paprika", "10 Rawit-Chilis").flatMap { IngredientParser.parseLine(it) }
+        fun named(step: String) = Cooking.mentioned(step, all).map { it.name }
+        assertEquals(listOf("Rinderhackfleisch"), named("Hackfleisch anbraten, damit kleine Klumpen bleiben."))
+        assertEquals(listOf("kleine Zwiebeln", "kleine Dosen Tomatenmark"), named("Zwiebeln und Tomatenmark anrösten."))
+        assertEquals(listOf("stückige Tomaten"), named("Mit den Tomaten ablöschen."))
+        assertEquals(listOf("Paprika", "Rawit-Chilis"), named("Paprika in Stücke schneiden, Chilis entkernen."))
+        assertEquals(emptyList(), named("In einer kleinen Dose einfrieren."))
+    }
+
     @Test fun weitereFormen() {
         assertEquals(listOf("Backen.", "Essen."), RecipeParser.steps("# X\n\n## Zutaten\n- 1 Ei\n\n## Zubereitung\n\n1. Backen.\n2. Essen."))
         assertEquals(listOf("Alles ca. 10 Min. kochen.", "Dann servieren."), RecipeParser.steps("Zutaten:\n- 1 Ei\n\nZubereitung:\nAlles ca. 10 Min. kochen. Dann servieren."))

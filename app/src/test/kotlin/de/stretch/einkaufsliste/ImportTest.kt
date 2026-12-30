@@ -99,7 +99,7 @@ class ImportTest {
         assertEquals("Curry", model.meals.last().duplicateOf)
 
         // Der Termin nennt nur Zutaten, die Schritte kommen aus dem gespeicherten Rezept.
-        model.cookPlanned(Recipe("Lasagne", 4, listOf(Ingredient("Feta")), "Zutaten:\n- Feta"), null)
+        model.cookPlanned(Recipe("Lasagne", 4, listOf(Ingredient("Feta")), "Zutaten:\n- Feta"), PlannedMeal(CalendarEvent(1, 0, true, "Lasagne", ""), "Lasagne", emptyList(), emptyList(), null))
         waitUntil { model.cooking != null }
         assertEquals(listOf("Backen"), RecipeParser.steps(model.cooking!!.recipe.text))
         assertEquals(listOf("Feta"), model.cooking!!.recipe.ingredients.map { it.name })
@@ -142,9 +142,9 @@ class ImportTest {
         assertEquals(2, model.later)
         assertEquals("", model.listText())
 
-        // Bei einem Termin, der sich wiederholt, ist der nächste ein neuer.
+        // Bei einem Termin, der sich jede Woche wiederholt, ist der nächste ein neuer.
         model.chooseDays(30)
-        reload { FakeCalendar.series = setOf(2L); FakeCalendar.moved = mapOf(2L to before.begin + 6 * day) }
+        reload { FakeCalendar.series = setOf(2L); FakeCalendar.moved = mapOf(2L to before.begin + 12 * day) }
         assertEquals(before.begin + 5 * day, ShoppingList.due(model.items)["Curry"])
         assertFalse(meal("Curry").imported)
     }
@@ -174,13 +174,13 @@ class ImportTest {
         assertEquals(listOf("Curry"), model.meals.filter { it.selected }.map { it.event.title })
         model.chooseListDays(3)
         assertEquals(2, model.missing)
-        assertFalse(soup in model.toCook)
+        assertTrue(soup in model.toCook)
         model.toggleMeal(soup)
         model.importMeals()
         waitUntil { model.items.isNotEmpty() }
         assertEquals(0, model.missing)
-        assertTrue(model.meals.none { model.isOverdue(it) })
         // Eingekauft wird erst heute, also wird auch noch gekocht.
+        assertEquals("Kürbissuppe", model.meals.single { model.isOverdue(it) }.event.title)
         assertEquals("Kürbissuppe", model.toCook.first().event.title)
         assertEquals("600 ml", model.shown.first { it.name == "Kokosmilch" }.amountText)
         assertTrue(model.listText(), model.listText().startsWith("Kürbissuppe (überfällig seit "))

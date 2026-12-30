@@ -4,7 +4,7 @@ Kategorie: Keto · Zeit: 10 Minuten
 
 ## Variante: Mit Frischkäse
 
-## Zutaten für 2 Portionen
+### Zutaten für 2 Portionen
 
 - 1 Stück große Avocado
 - 200 g Frischkäse natur
@@ -13,7 +13,7 @@ Kategorie: Keto · Zeit: 10 Minuten
 - 1 Prise Salz
 - 1 Prise Pfeffer
 
-## Zubereitung
+### Zubereitung
 
 1. Avocado schälen und mit einer Gabel pürieren.
 2. Frischkäse unter die Avocado rühren.
@@ -22,7 +22,7 @@ Kategorie: Keto · Zeit: 10 Minuten
 
 ## Variante: Mit griechischem Joghurt
 
-## Zutaten für 2 Portionen
+### Zutaten für 2 Portionen
 
 - 2 Stück Avocado
 - 150 g griechischer Joghurt 0 % Fett
@@ -30,7 +30,7 @@ Kategorie: Keto · Zeit: 10 Minuten
 - 1 Prise Salz
 - 1 Prise Pfeffer
 
-## Zubereitung
+### Zubereitung
 
 1. Avocados schälen und mit einer Gabel pürieren.
 2. Griechischen Joghurt unter die Avocados rühren. Keine Milch hinzugeben, der Joghurt ist flüssiger als Frischkäse.

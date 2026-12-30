@@ -13,8 +13,8 @@ Kategorie: Keto · Zeit: 20 Minuten
 - 30 g Pinienkerne (optional)
 - 50 g Oliven (optional)
 - 50 g Feta (optional)
-- Salz
-- Pfeffer
+- 1 Prise Salz
+- 1 Prise Pfeffer
 
 ## Zubereitung
 

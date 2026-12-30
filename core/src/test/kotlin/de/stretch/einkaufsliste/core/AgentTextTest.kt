@@ -5,7 +5,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class AgentTextTest {
-    private val text = javaClass.getResource("/agent.txt")!!.readText()
+    /** So etwas schreibt ein Agent in den Chat, wenn er kein Format vorgegeben bekommt. */
+    private val text = javaClass.getResource("/geteilter-text.txt")!!.readText()
 
     private fun check(found: List<Recipe>) {
         assertEquals(listOf("Nudelsalat", "Rote-Bete-Salat", "Einkaufsliste extra"), found.map { it.title })

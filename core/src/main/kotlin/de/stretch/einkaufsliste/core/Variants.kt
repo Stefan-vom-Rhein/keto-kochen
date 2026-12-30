@@ -70,7 +70,11 @@ internal object Variants {
             val owners = starts.mapIndexed { n, s -> dishes.lastOrNull { it.line < s && it.line > (starts.getOrNull(n - 1) ?: -1) && !isPart(it, title) } }
             if (owners.all { it != null } && owners.distinct().size == owners.size) {
                 val all = owners.filterNotNull()
-                return all.mapIndexed { n, h -> variant(h, lines.subList(h.line + 1, all.getOrNull(n + 1)?.line ?: lines.size)) }
+                // "## Tipps" auf der Höhe von "## Variante: …" gilt für alle, nicht nur für die letzte.
+                val last = all.last()
+                val isFlat = last.level == 7 || headings.any { it.line == starts.last() && it.level <= last.level }
+                val shared = headings.firstOrNull { !isFlat && it.line > last.line && it.level <= last.level && isNote(lines[it.line]) }?.line ?: lines.size
+                return all.mapIndexed { n, h -> variant(h, lines.subList(h.line + 1, all.getOrNull(n + 1)?.line ?: shared) + lines.subList(shared, lines.size)) }
             }
             return emptyList()
         }

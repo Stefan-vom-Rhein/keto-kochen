@@ -9,8 +9,8 @@ Kategorie: Keto · Zeit: 40 Minuten
 - 40 g Walnusskerne
 - 2 Zweige Rosmarin
 - 1 EL Olivenöl
-- Meersalz
-- Pfeffer
+- 1 Prise Meersalz
+- 1 Prise Pfeffer
 
 ### Für den Keto-Teig
 

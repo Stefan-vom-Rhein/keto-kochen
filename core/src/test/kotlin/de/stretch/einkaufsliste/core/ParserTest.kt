@@ -2,6 +2,7 @@ package de.stretch.einkaufsliste.core
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -83,6 +84,54 @@ class ParserTest {
         assertEquals(listOf("Kokosmilch", "Reis"), inline.ingredients.map { it.name })
         assertNull(Planner.inlineRecipe("Meeting", "Bitte 10 Minuten früher kommen.\nRaum 5"))
         assertEquals("1AbCdEfGhIjKlMnOpQrStUvWxYz", Planner.googleDocId("siehe https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/edit"))
+    }
+
+    /** Von der Einkaufsliste zurück zum Rezept: Ähnlich genügt nicht, das Rezept muss das ganze Gericht nennen. */
+    @Test fun rezeptZumGericht() {
+        assertTrue(Planner.covers("Chili con Carne", "Chili"))
+        assertTrue(Planner.covers("One-Pot-Pasta mit Zwiebelsoße", "One Pot Pasta mit Zwiebelsoßen"))
+        assertTrue(Planner.covers("Pizza Focaccia Keto-Teig für Pizza und Focaccia", "Keto-Teig für Pizza und Focaccia (Pizza)"))
+        assertFalse(Planner.covers("Curry", "Reissalat mit Curry"))
+        assertFalse(Planner.covers("One-Pot-Pasta mit Pilzen", "One-Pot-Pasta mit Zwiebelsoße"))
+        assertFalse(Planner.covers("Curry", "für 2 Personen"))
+    }
+
+    private class Known(val title: String, vararg val variants: String)
+    private val dough = "Keto-Teig für Pizza und Focaccia"
+    private val known = listOf(Known("Pizza-Omelett"), Known("Omelett"), Known("Keto-Pizza mit Bayrischkraut"), Known(dough, "Focaccia", "Pizza"), Known("Avocadocreme", "Mit Frischkäse", "Mit griechischem Joghurt"),
+        Known("Keto-Cheeseburger-Auflauf"), Known("Burger-Rolle"), Known("Keto-Kaffee-Mousse"), Known("Zucchini-Nudeln mit Lachs"), Known("Brokkoli-Hähnchen aus dem Ofen"))
+
+    /** Welches Rezept ein Termin meint und, wenn es mehrere Fassungen hat, welche davon */
+    @Test fun rezeptUndFassung() {
+        val matcher = Planner.Matcher(known, { it.variants.toList() }) { it.title }
+        fun check(title: String?, variant: String?, vararg events: String) = events.forEach { e -> assertEquals(title to variant, matcher.best(e).let { it?.item?.title to it?.variant }, e) }
+        check(dough, "Pizza", "Pizza", "Abendessen: Pizza für 2 Personen", "Pizza-Teig", "Pizzateig", "Keto-Teig Pizza", "Keto-Teig für Pizza")
+        check(dough, "Focaccia", "Focaccia", "Focaccia-Teig", "Keto-Teig Focaccia", "Keto-Teig (Focaccia)")
+        // Nennt der Termin keine Fassung oder beide, muss die App fragen.
+        check(dough, null, "Keto-Teig", "Keto Teig", dough, "Keto-Teig für Pizza oder Focaccia")
+        check("Avocadocreme", null, "Avocadocreme", "Avocado-Creme", "Avocadocreme mit Frischkäse oder Joghurt")
+        check("Avocadocreme", "Mit Frischkäse", "Avocadocreme mit Frischkäse")
+        check("Avocadocreme", "Mit griechischem Joghurt", "Avocadocreme mit Joghurt", "Avocadocreme (Mit griechischem Joghurt)")
+        check("Burger-Rolle", null, "Burger-Rolle", "Burger Rolle für 4 Personen", "Burgerrolle")
+        check("Keto-Kaffee-Mousse", null, "Mousse", "Kaffee-Mousse", "Kaffeemousse", "Keto Kaffee Mousse")
+        check("Pizza-Omelett", null, "Pizza-Omelett", "Pizza Omelett")
+        check("Omelett", null, "Omelett")
+        check("Keto-Pizza mit Bayrischkraut", null, "Pizza mit Bayrischkraut")
+        check("Brokkoli-Hähnchen aus dem Ofen", null, "Hähnchen")
+        // Ein Wort vom Rand sagt zu wenig, und eine Beilage ist nicht das Gericht.
+        check(null, null, "Burger", "Kaffee", "Keto", "Pizzabrötchen", "Pizzasuppe", "Frischkäse", "Griechischer Joghurt", "Brot mit Frischkäse", "Lachs mit Frischkäse", "Teigwaren", "für 2 Personen")
+    }
+
+    @Test fun suche() {
+        fun find(query: String) = known.filter { Planner.finds(query, (it.variants.toList() + it.title).joinToString(" ")) }.map { it.title }
+        assertEquals(listOf("Pizza-Omelett", "Keto-Pizza mit Bayrischkraut", dough), find("pizza"))
+        for (query in listOf("Burger-Rolle", "Burger Rolle", "burgerrolle", " burger  rol")) assertEquals(listOf("Burger-Rolle"), find(query), query)
+        for (query in listOf("Mousse", "Kaffee Mousse", "Mousse Kaffee", "keto-kaffee")) assertEquals(listOf("Keto-Kaffee-Mousse"), find(query), query)
+        for (query in listOf("Keto-Teig", "Keto Teig", "ketoteig", "Pizza Teig", "Focaccia")) assertEquals(listOf(dough), find(query), query)
+        for (query in listOf("Avocadocreme", "Avocado Creme", "avocado-creme", "Avocadocreme Joghurt", "Joghurt")) assertEquals(listOf("Avocadocreme"), find(query), query)
+        assertEquals(listOf("Brokkoli-Hähnchen aus dem Ofen"), find("HÄHNCHEN brokkoli"))
+        assertEquals(listOf("Brokkoli-Hähnchen aus dem Ofen"), find("haehnchen"))
+        assertEquals(emptyList(), listOf("Pizza Lachs", "Mousses", "Burger-Auflauf-Rolle").flatMap(::find))
     }
 
     @Test fun liste() {

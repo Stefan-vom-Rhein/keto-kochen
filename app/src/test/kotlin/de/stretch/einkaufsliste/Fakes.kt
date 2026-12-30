@@ -1,6 +1,7 @@
 package de.stretch.einkaufsliste
 
 import android.content.ContentProvider
+import android.content.ContentUris
 import android.content.ContentValues
 import android.content.res.AssetFileDescriptor
 import android.database.Cursor
@@ -22,6 +23,7 @@ import org.robolectric.shadows.ShadowDialog
 import org.robolectric.shadows.ShadowLooper
 import java.io.File
 import java.io.FileNotFoundException
+import java.time.LocalDate
 
 abstract class ReadProvider : ContentProvider() {
     override fun onCreate() = true
@@ -35,7 +37,8 @@ class FakeCalendar : ReadProvider() {
     override fun query(uri: Uri, columns: Array<out String>?, s: String?, a: Array<out String>?, o: String?): Cursor {
         val cursor = MatrixCursor(columns)
         if ("instances" in uri.path!!) {
-            val noon = System.currentTimeMillis() / 86_400_000 * 86_400_000 + 86_400_000 + 43_200_000
+            // Morgen um zwölf nach der Uhr des Handys, nicht nach UTC
+            val noon = today(1) + 43_200_000
             val wanted = s!!.substringAfterLast(" ").toLong()
             fun row(id: Long, begin: Long, title: String, text: String, calendar: Long = 7) = if (calendar != wanted) Unit else cursor.addRow(arrayOf<Any?>(id, moved[id] ?: begin, 0, title, text, if (id in series) "FREQ=WEEKLY" else null, null))
             if (preparation) row(11L, noon + 5, "Grill-Salate vorbereiten: Tofu auftauen, einkaufen", "Zutaten:\n- 400 g Tofu\n- 2 Gurken\n\nRezept: Curry")
@@ -61,6 +64,33 @@ class FakeCalendar : ReadProvider() {
         /** Dazu eine Aufgabe, deren Beschreibung wie ein Rezept aussieht */
         var preparation = false
         fun reset() { moved = emptyMap(); series = emptySet(); overdue = false; preparation = false }
+    }
+}
+
+/** Kalender „Einkaufsliste“, in den die App schreiben darf. Merkt sich, was wirklich ankommt. */
+class WritableCalendar : ReadProvider() {
+    override fun query(uri: Uri, columns: Array<out String>?, s: String?, a: Array<out String>?, o: String?): Cursor = MatrixCursor(columns).apply {
+        if ("instances" in uri.path!!) {
+            val (from, to) = uri.pathSegments.takeLast(2).map { it.toLong() }
+            // Ein Termin mit Regel wiederholt sich jede Woche.
+            rows.flatMap { (id, v) -> v.getAsLong("dtstart").let { first -> if (v.getAsString("rrule") == null) listOf(first) else List(20) { first + it * 7 * 86_400_000L } }.map { Triple(id, it, v) } }
+                .filter { it.second in from..to }.sortedBy { it.second }.forEach { (id, begin, v) ->
+                    addRow(columns!!.map { when (it) { "event_id" -> id; "begin" -> begin; "allDay" -> v.getAsInteger("allDay"); else -> v.getAsString(it) } })
+                }
+        } else addRow(columns!!.map { when (it) { "_id" -> 3L; "calendar_displayName" -> "Einkaufsliste"; "account_name" -> "ich"; "sync_events" -> 1; "calendar_access_level" -> access; else -> "com.google" } })
+    }
+    override fun insert(uri: Uri, values: ContentValues?): Uri? = if (left-- <= 0) null else (nextId++).let { rows[it] = values!!; ContentUris.withAppendedId(uri, it) }
+    override fun update(uri: Uri, v: ContentValues?, s: String?, a: Array<out String>?) = rows[ContentUris.parseId(uri)]?.let { it.putAll(v); 1 } ?: 0
+    override fun delete(uri: Uri, s: String?, a: Array<out String>?) = if (rows.remove(ContentUris.parseId(uri)) != null) 1 else 0
+
+    companion object {
+        val rows = LinkedHashMap<Long, ContentValues>()
+        var nextId = 100L
+        var access = 700
+        /** So viele Termine nimmt der Kalender noch an. */
+        var left = Int.MAX_VALUE
+        fun put(id: Long, date: LocalDate, title: String, text: String = "") { rows[id] = ContentValues().apply { put("dtstart", date.toEpochDay() * 86_400_000); put("allDay", 1); put("title", title); put("description", text) } }
+        fun titles() = rows.values.associate { LocalDate.ofEpochDay(it.getAsLong("dtstart") / 86_400_000) to it.getAsString("title") }
     }
 }
 

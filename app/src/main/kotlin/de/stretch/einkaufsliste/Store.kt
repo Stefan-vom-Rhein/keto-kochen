@@ -9,6 +9,7 @@ import de.stretch.einkaufsliste.core.RecipeParser
 import de.stretch.einkaufsliste.core.ShoppingItem
 import de.stretch.einkaufsliste.core.ShoppingList
 import de.stretch.einkaufsliste.core.Sync
+import de.stretch.einkaufsliste.core.TakenEvent
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -100,11 +101,26 @@ class Store(context: Context) {
     var calendar: Long?
         get() = prefs.getLong("einkaufskalender", -1).takeIf { it >= 0 }
         set(v) = prefs.edit { putLong("einkaufskalender", v ?: -1) }
-    var imported: Set<String>
-        get() = set("importiert")
-        set(v) = put("importiert", v)
-    /** Zutatenlisten aus Terminen, die schon übernommen wurden – auch wenn sie in einem zweiten Termin stehen. */
-    var importedLists: Set<String>
+    private val takenFile = AtomicFile(File(files, "termine.json"))
+
+    /** Übernommene Termine nach ihrem Schlüssel; mehr als den merkten sich ältere Versionen nicht. */
+    fun loadTaken(): Map<String, TakenEvent> {
+        val events = if (!takenFile.baseFile.exists()) emptyList() else runCatching { TakenEvent.fromJson(JSONArray(takenFile.readFully().decodeToString())) }.getOrDefault(emptyList())
+        return (set("importiert").map { TakenEvent(it) } + events).associateBy { it.event }
+    }
+
+    fun saveTaken(events: Collection<TakenEvent>) {
+        write(takenFile, TakenEvent.toJson(events).toString())
+        prefs.edit { remove("importiert") }
+    }
+
+    /** Termine, die der Nutzer selbst von der Liste genommen hat: Die App ordnet ihnen nicht noch einmal von sich aus Zutaten zu. */
+    var released: Set<String>
+        get() = set("zurueckgenommen")
+        set(v) = put("zurueckgenommen", v)
+
+    /** Zutatenlisten, die ältere Versionen neben den Terminen führten; nach dem ersten Lesen des Kalenders leer */
+    var oldLists: Set<String>
         get() = set("importierte_listen")
         set(v) = put("importierte_listen", v)
 

@@ -16,7 +16,8 @@ class BackupTest {
 
     @Test fun hinUndZurueck() {
         val items = ShoppingList.addRecipe(emptyList(), listOf(Ingredient("Öl", 2.0, "EL"), Ingredient("Lauch", 1.0)), "Quiche", 5, "7@5")
-        val c = round(Backup.Content(mapOf("Quiche.md" to { "# Quiche".toByteArray() }, "Curry Soße.pdf" to { byteArrayOf(1, 2, 3) }), JSONObject().put("tage", 14), items, setOf("7@5"), setOf("quiche"), 99))
+        val events = listOf(TakenEvent("7@5", "Quiche", "Zutaten:\n- 1 Lauch", 4, items))
+        val c = round(Backup.Content(mapOf("Quiche.md" to { "# Quiche".toByteArray() }, "Curry Soße.pdf" to { byteArrayOf(1, 2, 3) }), JSONObject().put("tage", 14), items, setOf("7@5"), setOf("quiche"), 99, events))
         assertEquals(Backup.Part.entries.toSet(), c.parts)
         assertEquals(listOf("Quiche.md", "Curry Soße.pdf"), c.recipes!!.keys.toList())
         assertEquals("# Quiche", c.recipes!!["Quiche.md"]!!().decodeToString())
@@ -24,6 +25,7 @@ class BackupTest {
         assertEquals(items, c.items)
         assertEquals(mapOf("Quiche" to 5L), ShoppingList.due(c.items!!))
         assertEquals(setOf("7@5"), c.imported)
+        assertEquals(events, c.events)
         assertEquals(setOf("quiche"), c.favorites)
         assertEquals(99, c.created)
     }
@@ -34,9 +36,10 @@ class BackupTest {
             ZipOutputStream(o).use { z ->
                 z.putNextEntry(ZipEntry("backup.json")); z.write("""{"art":"einkaufsliste"}""".toByteArray())
                 z.putNextEntry(ZipEntry("einkaufsliste.json"))
-                z.write("""{"posten":[{"id":1,"name":"Lauch","amount":1,"sources":["Quiche"]},{"id":2,"name":"Sahne","amount":400,"unit":"g","sources":["Quiche","Pasta"]}],"kochtage":{"Quiche":5,"Pasta":9}}""".toByteArray())
+                z.write("""{"posten":[{"id":1,"name":"Lauch","amount":1,"sources":["Quiche"]},{"id":2,"name":"Sahne","amount":400,"unit":"g","sources":["Quiche","Pasta"]}],"kochtage":{"Quiche":5,"Pasta":9},"termine":["7@5","1 lauch"]}""".toByteArray())
             }
         }.toByteArray()
+        assertEquals(setOf("7@5", "1 lauch") to emptyList(), read(zip).run { imported to events })
         val items = read(zip).items!!
         assertEquals(mapOf("Quiche" to 5L, "Pasta" to 9L), ShoppingList.due(items))
         assertEquals(listOf(Share("Quiche", 1.0, 5)), items[0].shares)

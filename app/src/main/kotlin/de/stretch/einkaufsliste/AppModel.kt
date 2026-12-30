@@ -44,13 +44,16 @@ import de.stretch.einkaufsliste.core.Picnic
 import de.stretch.einkaufsliste.core.PicnicRecipe
 import de.stretch.einkaufsliste.core.PlanDay
 import de.stretch.einkaufsliste.core.Planner
+import de.stretch.einkaufsliste.core.Purchase
 import de.stretch.einkaufsliste.core.Recipe
 import de.stretch.einkaufsliste.core.RecipeDraft
 import de.stretch.einkaufsliste.core.RecipeParser
 import de.stretch.einkaufsliste.core.Rules
+import de.stretch.einkaufsliste.core.Share
 import de.stretch.einkaufsliste.core.ShoppingItem
 import de.stretch.einkaufsliste.core.ShoppingList
 import de.stretch.einkaufsliste.core.Sync
+import de.stretch.einkaufsliste.core.TakenEvent
 import de.stretch.einkaufsliste.core.UnknownServer
 import de.stretch.einkaufsliste.core.Web
 import kotlinx.coroutines.CancellationException
@@ -95,7 +98,7 @@ val sources: List<Source> = Source.entries.filter { it != Source.BUILTIN && (it 
 /** Verweis auf ein Rezept; der Inhalt wird erst beim Öffnen geladen. */
 data class RecipeRef(val source: Source, val id: String, val title: String, val info: String = "", val diet: Diet = Diet.OTHER, val variants: List<String> = emptyList()) {
     fun isSame(other: RecipeRef) = source == other.source && id == other.id
-    fun matches(query: String) = query.isBlank() || (variants + title).any { it.contains(query.trim(), true) }
+    fun matches(query: String) = query.isBlank() || Planner.finds(query, (variants + title).joinToString(" "))
 
     companion object {
         /** Erst Keto, dann Vegan, dann alles andere, jeweils alphabetisch */
@@ -103,7 +106,11 @@ data class RecipeRef(val source: Source, val id: String, val title: String, val 
     }
 }
 
-data class OpenRecipe(val ref: RecipeRef, val recipe: Recipe, val editable: Boolean)
+/** Ohne [ref] steht das Rezept nur in einem Termin und ist noch nirgends gespeichert. */
+data class OpenRecipe(val ref: RecipeRef?, val recipe: Recipe, val editable: Boolean) {
+    /** Bleibt, auch wenn es zwischendurch zum Kochen geht oder das Handy gedreht wird. */
+    var choice by mutableStateOf(Choice(recipe))
+}
 
 /** [servings] null: so viele, wie im Rezept stehen */
 data class CookingSession(val choice: Choice, val servings: Int?) {
@@ -123,6 +130,9 @@ class Restore(val content: Backup.Content, val file: File)
 /** Aus einem Text erkannte Rezepte vor dem Übernehmen. */
 data class Found(val recipes: List<FoundRecipe>, val eventKey: String? = null)
 
+/** Was über ein Rezept zu sagen ist, solange keine Fassung gewählt ist */
+val Recipe.info get() = if (variants.size > 1) "${variants.size} Fassungen: ${variants.joinToString { it.title }}" else count(ingredients.size, "Zutat", "Zutaten")
+
 /** Kennung einer Zutatenliste, unabhängig von Titel und Begleittext. */
 private fun Recipe.signature() = (ingredients + variants.drop(1).flatMap { it.ingredients }).map { it.toString().lowercase() }.sorted().joinToString("|")
 
@@ -133,8 +143,11 @@ data class PlannedMeal(
     /** Zugeordnete Rezepte; bei "Pizza oder Pasta" beide, gekocht wird eines davon. */
     val refs: List<RecipeRef>,
     val servings: Int?,
-    val selected: Boolean,
-    val imported: Boolean,
+    val selected: Boolean = false,
+    /** Termine, mit denen die Zutaten auf die Einkaufsliste kamen: er selbst oder einer mit derselben Liste. Leer, solange nichts übernommen ist. */
+    val taken: Set<String> = emptySet(),
+    /** Was sich im Kalender seither geändert hat, in Worten */
+    val change: String? = null,
     /** Titel eines früheren Termins mit denselben Zutaten. */
     val duplicateOf: String? = null,
     /** Fassung des Rezepts, die der Termin nennt */
@@ -143,9 +156,15 @@ data class PlannedMeal(
     val preparation: Boolean = false,
 ) {
     val hasRecipe get() = inline.isNotEmpty() || refs.isNotEmpty()
-    /** Steht noch nicht auf der Einkaufsliste */
-    val isOpen get() = hasRecipe && !imported
+    val imported get() = taken.isNotEmpty()
+    /** Lässt sich übernehmen: steht noch nicht auf der Einkaufsliste oder nicht so, wie es jetzt im Kalender steht */
+    val isOpen get() = if (imported) change != null else hasRecipe
+    /** Hier wird gekocht, auch wenn die App das Rezept gerade nicht findet. */
+    val isDish get() = hasRecipe || imported && !preparation
     val refTitle get() = refs.joinToString(" oder ") { it.title }
+    /** Unter diesen Namen kann das Gericht auf der Einkaufsliste stehen. */
+    val names get() = listOf(Planner.cleanTitle(dish)) + refs.flatMap { r -> r.variants.filter { variant == null || it == variant }.map { Choice.title(r.title, it) } + r.title } +
+        inline.flatMap { r -> r.variants.indices.map { Choice(r, it).title } + r.title }
 }
 
 class AppModel(private val app: Application, private val saved: SavedStateHandle) : AndroidViewModel(app) {
@@ -226,13 +245,13 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
     /** Gerichte im selben Zeitraum, deren Zutaten noch nicht auf der Liste stehen */
     val missing: Int by derivedStateOf { end(listDays).let { end -> planned.count { it.isOpen && it.duplicateOf == null && (end == null || it.event.begin < end) } } }
 
+    /** Davon schon einmal übernommen, aber im Kalender seither geändert */
+    val changed: Int by derivedStateOf { end(listDays).let { end -> planned.count { it.change != null && it.duplicateOf == null && (end == null || it.event.begin < end) } } }
+
     /** Gericht auf der Liste → Kochtag: der gemerkte, sonst der nächste Termin mit diesem Namen */
     val due: Map<String, Long> by derivedStateOf {
         val next = HashMap<String, Long>()
-        for (meal in planned.filter { it.event.begin >= today && (!it.preparation || it.hasRecipe) }.sortedByDescending { it.imported }) {
-            val titles = listOf(Planner.cleanTitle(meal.dish)) + meal.refs.map { it.title } + meal.inline.flatMap { r -> r.variants.map { it.title } + r.title }
-            titles.forEach { next.putIfAbsent(Sync.key(it), meal.event.begin) }
-        }
+        for (meal in planned.filter { it.event.begin >= today && (!it.preparation || it.hasRecipe) }.sortedByDescending { it.imported }) meal.names.forEach { next.putIfAbsent(Sync.key(it), meal.event.begin) }
         val open = shown.filter { !it.checked }
         val saved = ShoppingList.due(open)
         open.flatMap { it.sources }.distinct().mapNotNull { dish -> (saved[dish] ?: next[Sync.key(dish)])?.let { dish to it } }.toMap()
@@ -245,12 +264,27 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
     /** Was erst nach dem gewählten Zeitraum gebraucht wird, bleibt beim Abhaken, Löschen und Bearbeiten unberührt. */
     private fun change(item: ShoppingItem, new: (ShoppingItem) -> ShoppingItem?) = update(ShoppingList.change(items, item.id, end(listDays), new = new))
     fun toggle(item: ShoppingItem) = update(if (item.checked) ShoppingList.uncheck(items, item.id) else ShoppingList.check(items, item.id, end(listDays)))
-    fun remove(item: ShoppingItem) = change(item) { null }
-    fun removeChecked() = update(items.filter { !it.checked })
+    fun remove(item: ShoppingItem) {
+        change(item) { null }
+        if (item.checked) return keepTaken(takenEvents.mapValues { it.value.buy(listOf(item)) })
+        // War das die letzte Zutat und nichts gekauft, ist das Gericht nicht mehr auf der Liste. Im Kalender steht es wieder zur Auswahl.
+        val gone = item.shares.mapNotNull { takenEvents[it.event] }.filter { e -> e.bought.isEmpty() && items.none { i -> !i.home && i.shares.any(e::has) } }.map { it.event }.toSet()
+        if (gone.isEmpty()) return
+        update(ShoppingList.withdraw(items) { it in gone })
+        release(gone)
+    }
+    /** Räumt Erledigtes weg. Der Kalender weiß weiter, dass es gekauft ist. */
+    fun removeChecked() {
+        val (done, open) = items.partition { it.checked }
+        update(open)
+        keepTaken(takenEvents.mapValues { it.value.buy(done) })
+    }
+    /** Was fertig gekauft ist, bleibt es. Alles andere lässt sich danach noch einmal übernehmen. */
     fun clear() {
+        val done = takenEvents.filterValues { TakenEvent.purchase(listOf(it), items) == Purchase.DONE }.mapValues { it.value.buy(items) }
         update(emptyList())
-        store.imported = emptySet()
-        store.importedLists = emptySet()
+        keepTaken(done)
+        store.oldLists = emptySet()
         planned = planAll(planned.map { it.event })
     }
     /** Doch einkaufen beziehungsweise doch vorhanden. */
@@ -263,6 +297,7 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
 
     fun addIngredients(ingredients: List<Ingredient>, source: String) {
         update(ShoppingList.add(items, ingredients.map { it.copy(optional = false) }, source))
+        claim()
         messages += "${count(ingredients.size, "Zutat", "Zutaten")} aus „$source“ hinzugefügt."
     }
 
@@ -283,16 +318,26 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
         choosing.done(choices)
     }
 
-    /** Vorbelegt mit dem, was der Termin nennt oder zuletzt gewählt war. */
+    /** Zutaten sind vorbelegt mit dem, was zuletzt gewählt war. Eine Fassung steht nur fest, wenn [variant] sie nennt, sonst wird jedes Mal gefragt. */
     fun choiceOf(recipe: Recipe, variant: String? = null): Choice {
         val saved = choices[Sync.key(recipe.title)].orEmpty().lines()
-        val named = listOfNotNull(variant, saved[0]).firstNotNullOfOrNull { n -> recipe.variants.indexOfFirst { it.title == n }.takeIf { it >= 0 } }
-        val choice = Choice(recipe, named ?: 0)
+        fun find(name: String?) = recipe.variants.indexOfFirst { it.title == name }.takeIf { it >= 0 }
+        val named = find(variant)
+        val choice = Choice(recipe, named ?: find(saved[0]) ?: 0, isSure = named != null)
         return choice.current.ingredients.withIndex().fold(choice) { c, (i, ingredient) ->
             val option = ingredient.options.indexOfFirst { it.name in saved.drop(1) }
             if (option > 0) c.choose(i, option) else c
         }
     }
+
+    /** Die Fassung nennt der Termin selbst, oder das Gericht steht damit schon auf der Einkaufsliste: unter einem der Namen [dishes]. */
+    private fun choiceOf(recipe: Recipe, meal: PlannedMeal, dishes: List<String> = dishesOf(meal)) = choiceOf(recipe, meal.variant ?: Choice.variantOf(recipe, dishes))
+
+    /** Wie das Gericht auf der Einkaufsliste heißt; leer, solange es nicht übernommen ist */
+    private fun dishesOf(meal: PlannedMeal) = meal.taken.flatMap { takenEvents[it]?.dishes.orEmpty() }
+
+    /** Das Rezept eines Termins samt Fassung, sofern sie feststeht */
+    fun titleOf(meal: PlannedMeal): String = meal.refs.singleOrNull()?.let { r -> (meal.variant ?: Choice.variantOf(r.title, r.variants, dishesOf(meal)))?.let { Choice.title(r.title, it) } } ?: meal.refTitle
 
     fun remember(choice: Choice) {
         if (choice.recipe.variants.isEmpty() && choice.options.isEmpty()) return
@@ -327,7 +372,6 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
     private class Candidate(val ref: RecipeRef, val file: RecipeFile? = null)
 
     private fun candidate(source: Source, id: String, file: RecipeFile) = file.recipe.run {
-        val info = if (variants.size > 1) "${variants.size} Fassungen: ${variants.joinToString { it.title }}" else count(ingredients.size, "Zutat", "Zutaten")
         Candidate(RecipeRef(source, id, title, info, file.diet, variants.map { it.title }), file)
     }
 
@@ -387,12 +431,7 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
     fun allRecipes(): List<RecipeRef> = known.first
 
     /** Wird nur neu berechnet, wenn sich eine Rezeptquelle ändert. */
-    private val known by derivedStateOf {
-        val all = collectRecipes()
-        // Auch die Fassungen haben Namen; steckt einer schon im Titel, sagt er nichts Neues.
-        val names = all.flatMap { r -> val words = Planner.tokens(r.title); listOf(r to null) + r.variants.filterNot { words.containsAll(Planner.tokens(it)) }.map { r to it } }
-        all to Planner.Matcher(names) { (ref, variant) -> variant ?: ref.title }
-    }
+    private val known by derivedStateOf { collectRecipes().let { all -> all to Planner.Matcher(all, { it.variants }) { it.title } } }
 
     /** Jedes Rezept einmal, auch wenn es in mehreren Quellen liegt. Eigenes geht vor Mitgeliefertem. */
     private fun collectRecipes(): List<RecipeRef> {
@@ -523,22 +562,19 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
             messages += "In der Bibliothek gespeichert."
             return
         }
-        val event = found?.eventKey?.let { key -> planned.firstOrNull { it.event.key == key } }
-        decide(chosen.map { choiceOf(it.recipe) }, chosen.map { null }) { choices ->
-            save()
-            update(choices.fold(items) { list, choice -> put(list, choice, event = event?.event) })
-            if (event != null) markImported(listOf(event), chosen.map { it.recipe.signature() })
-            found = null
-            messages += "Gespeichert und auf die Einkaufsliste gesetzt."
+        val meal = found?.eventKey?.let { key -> planned.firstOrNull { it.event.key == key } }
+        val left = found?.recipes.orEmpty() - chosen.toSet()
+        work {
+            val last = meal?.let { lastTaken(it.event) }
+            fun choice(found: FoundRecipe) = if (meal == null) choiceOf(found.recipe) else choiceOf(found.recipe, meal)
+            decide(chosen.map(::choice), chosen.map { null }) { choices ->
+                save()
+                if (meal == null) { update(choices.fold(items) { list, choice -> put(list, choice) }); claim() }
+                else take(listOf(Taking(meal, null, choices, left.map(::choice), last)))
+                found = null
+                messages += "Gespeichert und auf die Einkaufsliste gesetzt."
+            }
         }
-    }
-
-    /** Merkt sich, was aus dem Kalender auf der Liste steht. */
-    private fun markImported(done: List<PlannedMeal>, lists: List<String>) {
-        val keys = done.map { it.event.key }.toSet()
-        store.imported = store.imported + keys
-        store.importedLists = store.importedLists + lists
-        planned = planned.map { if (it.event.key in keys) it.copy(selected = false, imported = true) else it }
     }
 
     /** Setzt ein Rezept ohne Umweg auf die Einkaufsliste; Vorräte stehen dort zur Auswahl. */
@@ -547,6 +583,7 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
         if (recipe.ingredients.isEmpty()) messages += "Keine Zutaten gefunden."
         else decide(listOf(choiceOf(recipe)), listOf(null)) { (choice) ->
             update(put(items, choice))
+            claim()
             messages += "„${choice.title}“ steht auf der Einkaufsliste."
         }
     }
@@ -560,28 +597,69 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
         replan(ref)
     }
 
-    fun open(ref: RecipeRef) = work { opened = fetch(ref) }
+    fun open(ref: RecipeRef) = work { show(fetch(ref)) }
+
+    /** Nennt [variant] keine Fassung, fragt die Rezeptseite zuerst danach. */
+    private fun show(open: OpenRecipe, variant: String? = null) { opened = open.apply { choice = choiceOf(recipe, variant) } }
+
+    /** Das gespeicherte Rezept zu einem Gericht und die Fassung, die es nennt; [exact]: nur, wenn es genauso heißt */
+    private fun recipeFor(dish: String, exact: Boolean = false): Planner.Match<RecipeRef>? {
+        val key = Sync.key(dish)
+        val all = allRecipes()
+        all.firstOrNull { Sync.key(it.title) == key }?.let { return Planner.Match(it, null) }
+        all.firstNotNullOfOrNull { r -> r.variants.firstOrNull { Sync.key(Choice.title(r.title, it)) == key }?.let { Planner.Match(r, it) } }?.let { return it }
+        all.firstNotNullOfOrNull { r -> r.variants.firstOrNull { Sync.key(it) == key }?.let { Planner.Match(r, it) } }?.let { return it }
+        return known.second.best(dish)?.takeIf { (r, _) -> if (exact) Planner.isSame(dish, r.title) else Planner.covers((r.variants + r.title).joinToString(" "), dish) }
+    }
+
+    /** Öffnet das Rezept zu einer Überschrift der Einkaufsliste. */
+    fun openDish(dish: String) {
+        val events = shown.filter { !it.checked && !it.home }.flatMap { it.shares }.filter { it.dish == dish }.sortedBy { it.day ?: Long.MAX_VALUE }.mapNotNull { it.event }.distinct()
+        openDish(dish, events.mapNotNull { key -> planned.firstOrNull { it.event.key == key } ?: takenEvents[key]?.let { read(CalendarEvent(0, CalendarEvent.begin(key), false, it.title.orEmpty(), it.text)) } })
+    }
+
+    /** Öffnet das Rezept zu einem Gericht im Kalender; bei mehreren in einem Termin eine Übersicht. */
+    fun openMeal(meal: PlannedMeal) {
+        if (meal.inline.size > 1) return showMeal(meal)
+        val dishes = dishesOf(meal)
+        openDish(meal.names.firstOrNull { it in dishes } ?: meal.inline.firstOrNull()?.title ?: meal.refs.firstOrNull()?.title ?: meal.dish, listOf(meal))
+    }
+
+    /** Ist kein Rezept gespeichert, zeigt die App, was im Termin steht. */
+    private fun openDish(dish: String, meals: List<PlannedMeal>) = work {
+        val own = meals.flatMap { it.inline }.firstOrNull { it.title == dish || Choice.variantOf(it, listOf(dish)) != null } ?: meals.firstOrNull()?.inline?.singleOrNull()
+        val refs = meals.flatMap { it.refs }
+        // Beschreibt der Termin das Gericht selbst bis zum letzten Schritt, zählt nur ein Rezept, das genauso heißt.
+        val saved = recipeFor(dish, exact = own?.hasSteps == true)
+        val ref = refs.firstOrNull { Planner.isSame(it.title, dish) } ?: saved?.item ?: refs.singleOrNull()
+        val meal = meals.firstOrNull { m -> if (ref == null) own in m.inline else m.refs.any(ref::isSame) }
+        fun variant(recipe: Recipe) = Choice.variantOf(recipe, listOf(dish)) ?: saved?.variant?.takeIf { saved.item == ref } ?: meal?.let { it.variant ?: Choice.variantOf(recipe, dishesOf(it)) }
+        if (ref != null) fetch(ref).let { show(it, variant(it.recipe)) }
+        else if (own != null) show(OpenRecipe(null, own, false), variant(own))
+        else messages += "Zu „$dish“ ist kein Rezept gespeichert."
+    }
 
     fun saveRecipe(open: OpenRecipe, text: String) = work {
-        val id = open.ref.id
-        when (open.ref.source) {
-            Source.LIBRARY -> updateLibrary(library.map { if (it.id == id) it.copy(text = titled(text, open.ref.title)) else it })
+        val ref = open.ref ?: return@work
+        val id = ref.id
+        when (ref.source) {
+            Source.LIBRARY -> updateLibrary(library.map { if (it.id == id) it.copy(text = titled(text, ref.title)) else it })
             // Das Original steckt in der App, geändert wird eine eigene Fassung an seiner Stelle.
             Source.BUILTIN -> {
-                val own = LibraryRecipe(UUID.randomUUID().toString(), titled(text, open.ref.title))
+                val own = LibraryRecipe(UUID.randomUUID().toString(), titled(text, ref.title))
                 updateLibrary(library + own)
-                if (own.file.titleKey != Sync.key(open.ref.title)) setHidden(open.ref, true)
+                if (own.file.titleKey != Sync.key(ref.title)) setHidden(ref, true)
             }
             Source.LOCAL -> io { local.write(Uri.parse(id), text.toByteArray()) }
             else -> {
-                val file = clouds.file(open.ref)
-                clouds.open(open.ref.source) { c -> if (c is GoogleDocs && file.isDoc) c.write(id, text) else c.uploadTo(file, LocalRecipes.mime(file.name.substringAfterLast('.').lowercase()), text.toByteArray()) }
+                val file = clouds.file(ref)
+                clouds.open(ref.source) { c -> if (c is GoogleDocs && file.isDoc) c.write(id, text) else c.uploadTo(file, LocalRecipes.mime(file.name.substringAfterLast('.').lowercase()), text.toByteArray()) }
             }
         }
         forget(id)
         opened = null
         messages += "Gespeichert."
-        reload(setOf(open.ref.source))
+        reload(setOf(ref.source))
     }
 
     /** Ohne Überschrift behält ein Rezept der Bibliothek seinen Namen. */
@@ -802,13 +880,17 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
     var days by mutableStateOf(store.days); private set
     /** Alle Termine bis [LOOKAHEAD], dazu die der letzten [OVERDUE] Tage */
     private var planned by mutableStateOf(emptyList<PlannedMeal>())
-    /** Termine im gewählten Zeitraum und Überfälliges, das noch nicht auf der Liste steht */
-    val meals: List<PlannedMeal> by derivedStateOf { end(days).let { end -> planned.filter { (end == null || it.event.begin < end) && (it.event.begin >= today || it.isOpen) } } }
+    /** Termine im gewählten Zeitraum, dazu die Gerichte der letzten [OVERDUE] Tage */
+    val meals: List<PlannedMeal> by derivedStateOf { end(days).let { end -> planned.filter { (end == null || it.event.begin < end) && (it.event.begin >= today || it.isDish) } } }
     /** Gerichte nach dem gewählten Zeitraum */
-    val laterMeals: List<PlannedMeal> by derivedStateOf { end(days)?.let { end -> planned.filter { it.event.begin >= end && it.hasRecipe } }.orEmpty() }
-    fun isOverdue(meal: PlannedMeal) = meal.event.begin < today
-    /** Geplantes zum Kochen; Überfälliges nur, wenn dafür schon eingekauft wird */
-    val toCook: List<PlannedMeal> by derivedStateOf { planned.filter { it.hasRecipe && it.duplicateOf == null && (it.imported || !isOverdue(it)) } }
+    val laterMeals: List<PlannedMeal> by derivedStateOf { end(days)?.let { end -> planned.filter { it.event.begin >= end && it.isDish } }.orEmpty() }
+    fun isPast(meal: PlannedMeal) = meal.event.begin < today
+    /** Der Tag ist vorbei, und es ist noch nicht alles gekauft. */
+    fun isOverdue(meal: PlannedMeal) = isPast(meal) && purchase(meal) != Purchase.DONE
+    /** Wie weit der Einkauf ist; null, solange das Gericht nicht übernommen ist */
+    fun purchase(meal: PlannedMeal): Purchase? = if (meal.imported) TakenEvent.purchase(meal.taken.mapNotNull { takenEvents[it] }, items) else null
+    /** Geplantes zum Kochen, auch einen Tag später */
+    val toCook: List<PlannedMeal> by derivedStateOf { planned.filter { it.hasRecipe && it.duplicateOf == null } }
 
     private var calendarJob: Job? = null
 
@@ -837,24 +919,207 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
         val chosen = calendar
         if (chosen == null) { planned = emptyList(); return }
         val events = io { calendarSource.events(chosen, today(-OVERDUE), today(LOOKAHEAD)) }
-        inlineCache.keys.retainAll(events.toSet())
+        followTaken(events)
+        inlineCache.keys.retainAll((events.map { it.title to it.description } + takenEvents.values.map { it.title.orEmpty() to it.text }).toSet())
         val used = allRecipes()
-        val new = compute { planAll(events) }
+        var taken: Map<String, TakenEvent>
+        var new: List<PlannedMeal>
+        // Hat der Nutzer währenddessen etwas übernommen, gilt das.
+        do { taken = takenEvents; new = compute { planAll(events) } } while (taken !== takenEvents)
         // Häkchen und Zuordnungen überstehen das Neuladen, solange der Termin unverändert ist.
-        val before = planned.filter { it.hasRecipe }.associateBy { it.event }
-        planned = new.map { meal -> before[meal.event].takeIf { !meal.imported } ?: meal }
-        // Verschobene Termine nehmen ihre Zutaten mit.
-        val single = events.filter { !it.repeats }.associateBy { it.id.toString() }
-        ShoppingList.follow(items) { key -> single[CalendarEvent.id(key)]?.let { it.key to it.begin } }.let { if (it != items) update(it) }
+        val before = planned.filter { it.isOpen }.associateBy { it.event }
+        planned = new.map { meal -> before[meal.event]?.takeIf { it.taken == meal.taken && it.change == meal.change } ?: meal }
         // Währenddessen können Rezepte fertig geladen worden sein.
         if (allRecipes() != used) rematch()
+        claim()
+    }
+
+    // ---- Übernommene Termine ----
+
+    /** Termin → wie er beim Übernehmen im Kalender stand. Als Zustand, denn davon hängt ab, was als gekauft gilt. */
+    private var takenEvents by mutableStateOf(store.loadTaken())
+
+    private fun keepTaken(new: Map<String, TakenEvent>) {
+        // Längst Gekochtes zählt nur noch, solange davon etwas auf der Liste steht.
+        val listed = items.flatMap { it.shares }.mapNotNull { it.event }.toSet()
+        val kept = new.filterKeys { it in listed || CalendarEvent.begin(it) >= today(-30) }
+        if (kept == takenEvents) return
+        takenEvents = kept
+        store.saveTaken(kept.values)
+    }
+
+    /** Diese Termine gelten nicht mehr als übernommen; auswählen muss der Nutzer sie selbst. */
+    private fun release(events: Set<String>) {
+        keepTaken(takenEvents - events)
+        val new = planAll(planned.map { it.event }).associateBy { it.event }
+        planned = planned.map { m -> if (m.taken.any { it in events }) new.getValue(m.event).let { it.copy(selected = false, servings = m.servings, refs = if (it.hasRecipe) it.refs else m.refs) } else m }
+    }
+
+    /** Doch nicht: Das Gericht kommt von der Einkaufsliste und steht wieder zur Auswahl. */
+    fun release(meal: PlannedMeal) {
+        update(ShoppingList.withdraw(items, all = true) { it in meal.taken })
+        store.released = store.released.filter { CalendarEvent.begin(it) >= today(-OVERDUE) }.toSet() + meal.taken + meal.event.key
+        release(meal.taken)
+    }
+
+    /** Ohne Umweg über die Einkaufsliste: Der Nutzer hat schon alles. */
+    fun markBought(meal: PlannedMeal) {
+        fun keep(bought: List<ShoppingItem>?) {
+            keepTaken(takenEvents + (meal.event.key to TakenEvent(meal.event.key, meal.event.title, meal.event.description, meal.servings, bought)))
+            replan(setOf(meal.event.key))
+        }
+        val choices = recipes(meal)?.map { choiceOf(it, meal) }
+        // Erst muss feststehen, welche Fassung gekauft ist.
+        if (choices?.any { it.needsVariant } == true) choosing = Choosing(choices, choices.map { meal.servings }) { keep(listed(it, meal.servings, meal.event)) }
+        else keep(choices?.let { listed(it, meal.servings, meal.event) })
+    }
+
+    private fun replan(events: Set<String>) {
+        planned = planned.map { if (it.event.key in events) plan(it.event) else if (it.imported) it else coveredBy(it).let { by -> if (by.isEmpty()) it else it.copy(selected = false, taken = by) } }
+    }
+
+    /**
+     * Bringt mit den Gerichten dieser Woche zusammen, was ohne sie auf die Liste kam, sonst kauft man es zweimal: Zutaten direkt aus dem Rezept
+     * und solche aus einem Termin, der weg ist oder gar kein Gericht war, etwa „Salate vorbereiten“.
+     */
+    private fun claim() {
+        val here = planned.filter { it.isDish }.map { it.event.key }.toSet()
+        fun isLost(event: String?) = event != null && event !in here && CalendarEvent.begin(event) >= today(-OVERDUE)
+        val lost = takenEvents.values.filter { isLost(it.event) && it.bought.isNotEmpty() }
+        val hasLost = lost.isNotEmpty() || items.any { i -> i.shares.any { isLost(it.event) } }
+        if (!hasLost && items.none { i -> i.shares.any { it.isLoose } }) return
+        var list = items
+        val taken = LinkedHashMap<String, TakenEvent>()
+        for (meal in planned.filter { !it.imported && it.hasRecipe && it.duplicateOf == null && it.event.begin < today(7) }.sortedBy { isPast(it) }) {
+            val event = meal.event
+            val names = meal.names.map { Sync.key(it) }
+            val dishes = list.filter { !it.checked && !it.home }.flatMap { it.shares }.filter { it.isLoose && Sync.key(it.dish) in names }.map { it.dish }.toSet()
+            fun isNear(old: String) = event.isNear(CalendarEvent.begin(old))
+            var bought = emptySet<String>()
+            // Stehen im Termin mehrere Gerichte, fehlt vielleicht noch eines davon.
+            val new = if (dishes.isNotEmpty() && meal.inline.size < 2) {
+                list = dishes.fold(list) { l, dish -> ShoppingList.claim(l, dish, event.key) }
+                ShoppingList.of(list) { it.event == event.key }
+            } else {
+                if (!hasLost || event.key in store.released) continue
+                val near = lost.filter { isNear(it.event) }
+                // Welche Fassung es war, sagt der Name auf der Einkaufsliste.
+                val names = near.flatMap { it.dishes } + list.flatMap { it.shares }.filter { isLost(it.event) && isNear(it.event!!) }.map { it.dish }
+                val needs = shoppingFor(meal, names) ?: continue
+                bought = near.flatMap { it.bought }.toSet()
+                list = ShoppingList.adopt(list, needs, bought) { isLost(it.event) && isNear(it.event!!) } ?: continue
+                needs
+            }
+            taken[event.key] = TakenEvent(event.key, event.title, event.description, meal.servings, new).with(bought)
+        }
+        if (taken.isEmpty()) return
+        update(list)
+        keepTaken(takenEvents + taken)
+        replan(taken.keys)
+    }
+
+    /** Was ein Gericht auf die Liste brächte; null, solange die App das Rezept nicht kennt oder die Fassung offen ist. [dishes]: So kann es dort schon heißen. */
+    private fun shoppingFor(meal: PlannedMeal, dishes: List<String>) =
+        recipes(meal)?.map { choiceOf(it, meal, dishes) }?.takeIf { all -> all.none { it.needsVariant } }?.let { listed(it, meal.servings, meal.event) }
+
+    /** Findet übernommene Termine im Kalender wieder, auch verschobene und neu angelegte, und nimmt ihre Zutaten mit. */
+    private suspend fun followTaken(events: List<CalendarEvent>) {
+        val before = takenEvents
+        val lists = store.oldLists
+        val byKey = events.associateBy { it.key }
+        fun now(e: CalendarEvent) = TakenEvent(e.key, e.title, e.description, servingsOf(e, inline(e.title, e.description)))
+        val (moved, taken) = compute {
+            val moved = CalendarEvent.moved(before.values, events, today(-OVERDUE) until today(LOOKAHEAD))
+            val taken = before.values.map { old ->
+                val event = moved[old.event] ?: byKey[old.event]
+                // Eine ältere Version hat nur gemerkt, dass der Termin dran war: Ab jetzt zählt, was darin steht.
+                if (event == null) old else if (old.title == null) now(event).copy(bought = old.bought) else old.copy(event = event.key)
+            }.associateByTo(LinkedHashMap()) { it.event }
+            // Sie führte die Zutatenlisten getrennt, damit Einkauf und Feier nicht doppelt zählen.
+            if (lists.isNotEmpty()) for (e in events) if (e.key !in taken && !e.repeats && before.keys.any { e.isNear(CalendarEvent.begin(it)) } &&
+                inline(e.title, e.description).let { r -> r.isNotEmpty() && r.all { it.signature() in lists } }) taken[e.key] = now(e)
+            moved to taken
+        }
+        // Inzwischen hat der Nutzer etwas übernommen.
+        if (before !== takenEvents) return followTaken(events)
+        /** Anteile aus älteren Versionen oder von einem anderen Handy nennen nur Gericht und Tag. */
+        fun eventOf(share: Share): CalendarEvent? {
+            if (share.day == null || share.event in taken) return null
+            val sameDay = taken.keys.mapNotNull { byKey[it] }.filter { it.begin == share.day }
+            return sameDay.firstOrNull { e -> (inline(e.title, e.description).map { it.title } + Planner.cleanTitle(e.title)).any { Planner.isSame(it, share.dish) } } ?: sameDay.singleOrNull()
+        }
+        val list = ShoppingList.follow(items) { s -> (moved[s.event] ?: eventOf(s))?.let { it.key to it.begin } }
+        if (list != items) update(list)
+        keepTaken(taken)
+        store.oldLists = emptySet()
+    }
+
+    /** Was der Termin beim letzten Übernehmen auf die Liste brachte; null, wenn er neu ist */
+    private suspend fun lastTaken(event: CalendarEvent): List<ShoppingItem>? {
+        val old = takenEvents[event.key] ?: return null
+        return old.items ?: read(event.copy(title = old.title ?: event.title, description = old.text)).let { meal -> listed(recipesOf(meal).map { choiceOf(it, meal.variant) }, old.servings, event) }
+    }
+
+    private fun listed(choices: List<Choice>, servings: Int?, event: CalendarEvent) = choices.fold(emptyList<ShoppingItem>()) { list, choice -> put(list, choice, servings, event) }
+
+    /** Ein Termin auf dem Weg zur Liste. [left] steht auch darin, kommt aber nicht noch einmal auf die Liste. [last] siehe [lastTaken] */
+    private class Taking(val meal: PlannedMeal, val servings: Int?, val chosen: List<Choice>, val left: List<Choice>, val last: List<ShoppingItem>?)
+
+    /** Setzt Termine auf die Liste und merkt sich, was darin stand. War einer schon übernommen, kommt nur der Unterschied dazu. */
+    private fun take(all: List<Taking>) {
+        var list = items
+        val taken = LinkedHashMap(takenEvents)
+        for (t in all) {
+            val event = t.meal.event
+            val new = listed(t.chosen, t.servings, event)
+            val dishes = new.flatMap { it.sources }.toSet()
+            list = ShoppingList.take(list, event.key, if (t.left.isEmpty()) t.last else t.last?.let { last -> ShoppingList.of(last) { it.dish in dishes } }, new)
+            if (t.meal.hasRecipe) taken[event.key] = TakenEvent(event.key, event.title, event.description, t.servings, listed(t.chosen + t.left, t.servings, event)).with(taken[event.key]?.bought) else taken -= event.key
+        }
+        update(list)
+        keepTaken(taken)
+        val events = all.map { it.meal.event }.toSet()
+        // Hat der Nutzer das Rezept selbst zugeordnet, bleibt es dabei. Kam während der Auswahl eine Änderung aus dem Kalender, gilt die.
+        planned = planned.map { if (it.event in events) it.copy(selected = false, taken = if (it.hasRecipe) setOf(it.event.key) else emptySet(), change = null) else it }
+        replan(all.map { it.meal.event.key }.toSet() - planned.filter { it.event in events }.map { it.event.key }.toSet())
+    }
+
+    /** Übernommene Termine dieser Tage, in denen dieselben Zutaten stehen, etwa der Einkauf zu einer Feier */
+    private fun coveredBy(meal: PlannedMeal): Set<String> {
+        if (meal.event.repeats || meal.inline.isEmpty()) return emptySet()
+        val lists = meal.inline.map { it.signature() }
+        val near = takenEvents.values.filter { it.title != null && meal.event.isNear(CalendarEvent.begin(it.event)) }.associate { e -> e.event to inline(e.title!!, e.text).map { it.signature() } }
+            .filterValues { known -> lists.any { it in known } }
+        return if (near.values.flatten().containsAll(lists)) near.keys else emptySet()
+    }
+
+    /** Die Rezepte eines Termins, soweit die App sie schon geladen hat; sonst null. Wie [recipesOf], aber ohne Warten. */
+    private fun recipes(meal: PlannedMeal): List<Recipe>? = meal.inline.ifEmpty { listOf(AgentText.either(meal.refs.map { file(it)?.recipe ?: return null }.ifEmpty { return null })) }
+
+    /** Zutaten eines Termins, wie sie auf die Liste kämen */
+    private fun needs(meal: PlannedMeal): List<Ingredient>? =
+        recipes(meal)?.flatMap { r -> choiceOf(r, meal).result().ingredientsFor(meal.servings).filter { !it.optional || !AgentText.isExtra(r) } }
+
+    /** Was sich an einem übernommenen Termin geändert hat, in Worten; null, wenn es für die Liste keinen Unterschied macht */
+    private fun difference(old: PlannedMeal, now: PlannedMeal): String? {
+        if (old.event == now.event || now.preparation) return null
+        if (!now.hasRecipe) return "keine Zutaten mehr".takeIf { old.hasRecipe }
+        val (before, after) = needs(old) to needs(now)
+        val words = if (before != null && after != null) ShoppingList.changes(before, after) ?: return null else null
+        fun recipe(meal: PlannedMeal) = listOf(meal.inline, meal.refs.map { it.source to it.id }, meal.variant)
+        return when {
+            recipe(old) == recipe(now) -> if (old.servings == now.servings) null else now.servings?.let { "jetzt für ${count(it, "Person", "Personen")}" } ?: "jetzt so viel wie im Rezept"
+            old.refs.isNotEmpty() && now.refs.isNotEmpty() -> "${titleOf(now)} statt ${titleOf(old)}"
+            else -> words ?: "andere Zutaten"
+        }
     }
 
     /** Auswerten vieler Termine dauert und darf die Oberfläche nicht anhalten. */
     private suspend fun <T> compute(block: () -> T): T = withContext(Dispatchers.Default) { block() }
 
-    private val inlineCache = ConcurrentHashMap<CalendarEvent, List<Recipe>>()
-    private fun inline(event: CalendarEvent) = inlineCache.getOrPut(event) { Planner.inlineRecipes(event.title, event.description) }
+    private val inlineCache = ConcurrentHashMap<Pair<String, String>, List<Recipe>>()
+    /** Rezepte, die im Text eines Termins stehen */
+    private fun inline(title: String, text: String) = inlineCache.getOrPut(title to text) { Planner.inlineRecipes(title, text) }
 
     /** Holt neue Termine vom Server; treffen sie ein, lädt [observer] die Ansicht neu. */
     fun syncCalendar() {
@@ -892,40 +1157,57 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
             val meal = plan(event)
             if (meal.inline.isEmpty()) return@map meal
             val lists = meal.inline.map { it.signature() }
-            val first = lists.map { seen[it] }.takeIf { l -> l.all { it != null } }?.first()
-            lists.forEach { seen.putIfAbsent(it, event) }
-            // Jeden Freitag Pizza heißt auch: jeden Freitag einkaufen.
-            if (first != null && first.id != event.id) meal.copy(selected = false, duplicateOf = first.title) else meal
+            val first = lists.map { seen[it] }.takeIf { l -> l.all { it != null && isOnePurchase(it, event) } }?.first()
+            if (first != null) return@map meal.copy(selected = false, duplicateOf = first.title)
+            lists.forEach { seen[it] = event }
+            meal
         }.sortedBy { it.event.begin }
     }
+
+    /** Steht dieselbe Liste in beiden Terminen, wird nur einmal eingekauft. */
+    private fun isOnePurchase(a: CalendarEvent, b: CalendarEvent) = a.id != b.id && a.isNear(b.begin)
 
     /** Ein geändertes oder gelöschtes Rezept passt vielleicht nicht mehr zu seinem Termin. */
     private fun replan(ref: RecipeRef) { planned = planned.map { if (it.refs.any(ref::isSame)) plan(it.event) else it } }
 
     private fun plan(event: CalendarEvent): PlannedMeal {
+        val now = read(event)
+        val taken = takenEvents[event.key] ?: return coveredBy(now).let { by -> now.copy(selected = by.isEmpty() && now.hasRecipe && event.begin >= today, taken = by) }
+        val old = read(event.copy(title = taken.title ?: event.title, description = if (taken.title == null) event.description else taken.text))
+        // Personen und Rezept, die der Nutzer selbst gewählt hat, gelten weiter, solange der Termin nichts anderes sagt.
+        val assigned = if (now.hasRecipe || old.hasRecipe) emptyList() else taken.dishes.mapNotNull { recipeFor(it)?.item }.distinct()
+        val meal = now.copy(taken = setOf(event.key), refs = now.refs + assigned, servings = if (now.servings == old.servings) taken.servings else now.servings)
+        // Ist der Tag vorbei und alles gekauft, wird für eine Änderung nicht noch einmal eingekauft.
+        if (isPast(meal) && purchase(meal) == Purchase.DONE) return meal
+        val change = difference(old.copy(refs = old.refs + assigned, servings = taken.servings, taken = meal.taken), meal)
+        return meal.copy(change = change, selected = change != null && meal.hasRecipe && event.begin >= today)
+    }
+
+    /** Was in einem Termin steht, ob schon übernommen oder nicht */
+    private fun read(event: CalendarEvent): PlannedMeal {
         // Was in der Beschreibung steht, sind dann Aufgaben oder Reste einer Liste, keine Zutaten.
-        if (Planner.isPreparation(event.title)) return PlannedMeal(event, event.title, emptyList(), emptyList(), null, selected = false, imported = event.key in store.imported, preparation = true)
+        if (Planner.isPreparation(event.title)) return PlannedMeal(event, event.title, emptyList(), emptyList(), null, preparation = true)
         val dish = Planner.dishName(event.title, event.description)
         val docId = Planner.googleDocId(event.description).takeIf { isLinked(Source.GOOGLE) }
-        val inline = if (docId == null) inline(event) else emptyList()
+        val inline = if (docId == null) inline(event.title, event.description) else emptyList()
         val matches = when {
-            docId != null -> listOf(RecipeRef(Source.GOOGLE, docId, dish) to null)
+            docId != null -> listOf(Planner.Match(RecipeRef(Source.GOOGLE, docId, dish), null))
             inline.isNotEmpty() -> emptyList()
             else -> match(dish)
         }
-        val imported = event.key in store.imported || (!event.repeats && store.imported.any { CalendarEvent.id(it) == event.id.toString() }) ||
-            (inline.isNotEmpty() && !event.repeats && store.importedLists.let { known -> inline.all { it.signature() in known } })
-        val servings = RecipeParser.servings(event.title) ?: RecipeParser.servings(event.description).takeIf { inline.isEmpty() }
-        return PlannedMeal(event, dish, inline, matches.map { it.first }, servings, (inline.isNotEmpty() || matches.isNotEmpty()) && !imported && event.begin >= today, imported, variant = matches.firstOrNull()?.second)
+        return PlannedMeal(event, dish, inline, matches.map { it.item }, servingsOf(event, inline), variant = matches.singleOrNull()?.variant)
     }
 
+    private fun servingsOf(event: CalendarEvent, inline: List<Recipe>) = RecipeParser.servings(event.title) ?: RecipeParser.servings(event.description).takeIf { inline.isEmpty() }
+
     /** Passendes Rezept und dessen Fassung; "Pizza oder Pasta" findet beide Gerichte. */
-    private fun match(dish: String): List<Pair<RecipeRef, String?>> {
+    private fun match(dish: String): List<Planner.Match<RecipeRef>> {
         val matcher = known.second
         val whole = matcher.best(dish)
         val names = Planner.alternatives(dish)
-        if (names.size < 2 || (whole != null && Planner.tokens(whole.second ?: whole.first.title).containsAll(Planner.tokens(dish)))) return listOfNotNull(whole)
-        return names.mapNotNull { matcher.best(it) }.distinctBy { it.first.id }.takeIf { it.size > 1 } ?: listOfNotNull(whole)
+        // "Keto-Teig für Pizza oder Focaccia" ist ein Rezept.
+        if (names.size < 2 || whole != null && Planner.covers((whole.item.variants + whole.item.title).joinToString(" "), dish)) return listOfNotNull(whole)
+        return names.mapNotNull { matcher.best(it) }.distinctBy { it.item.id }.takeIf { it.size > 1 } ?: listOfNotNull(whole)
     }
 
     /** Neue Rezepte können bisher offene Termine auflösen; eigene Zuordnungen bleiben. */
@@ -991,26 +1273,37 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
         val keys = meals.filter { it.isOpen && it.duplicateOf == null }.map { it.event.key }.toSet()
         planned = planned.map { if (it.event.key in keys) it.copy(selected = value) else it }
     }
-    fun toggleMeal(meal: PlannedMeal) = change(meal, meal.copy(selected = !meal.selected))
+    fun toggleMeal(meal: PlannedMeal) { if (meal.isOpen) change(meal, meal.copy(selected = !meal.selected)) }
     fun assign(meal: PlannedMeal, ref: RecipeRef) = change(meal, meal.copy(refs = listOf(ref), variant = null, inline = emptyList(), selected = true))
     fun setServings(meal: PlannedMeal, servings: Int?) = change(meal, meal.copy(servings = servings))
 
     /** Die Rezepte eines Termins; aus "Pizza oder Pasta" wird eines mit zwei Fassungen. */
-    private suspend fun recipesOf(meal: PlannedMeal): List<Recipe> = meal.inline.ifEmpty { listOf(AgentText.either(meal.refs.map { fetch(it).recipe })) }
+    private suspend fun recipesOf(meal: PlannedMeal): List<Recipe> = meal.inline.ifEmpty { if (meal.refs.isEmpty()) emptyList() else listOf(AgentText.either(meal.refs.map { fetch(it).recipe })) }
 
-    fun importMeals() = work { import(meals.filter { it.selected && it.hasRecipe }) }
+    fun importMeals() = work { import(meals.filter { it.selected && it.isOpen }) }
 
     private suspend fun import(chosen: List<PlannedMeal>) {
         // Erst alles laden, dann übernehmen: Bei einem Fehler bleibt die Liste unverändert.
         val loaded = chosen.map { it to recipesOf(it).filter { r -> r.ingredients.isNotEmpty() } }
-        val lists = mutableSetOf<String>()
+        val last = chosen.associateWith { lastTaken(it.event) }
         // Gleiche Liste in mehreren Terminen nur einmal, außer der Nutzer hat das Duplikat selbst angehakt.
-        val wanted = loaded.flatMap { (meal, recipes) -> recipes.filter { meal.inline.isEmpty() || lists.add(it.signature()) || meal.duplicateOf != null }.map { meal to it } }
-        val (done, empty) = loaded.partition { it.second.isNotEmpty() }
+        val lists = HashMap<String, CalendarEvent>()
+        fun isNew(meal: PlannedMeal, recipe: Recipe): Boolean {
+            if (meal.inline.isEmpty() || meal.duplicateOf != null) return true
+            val key = recipe.signature()
+            if (lists[key]?.let { isOnePurchase(it, meal.event) } == true) return false
+            lists[key] = meal.event
+            return true
+        }
+        val wanted = loaded.flatMap { (meal, recipes) -> recipes.filter { isNew(meal, it) }.map { meal to it } }
+        // Stehen im Termin keine Zutaten mehr, gehen sie auch von der Liste.
+        val (done, empty) = loaded.partition { (meal, recipes) -> recipes.isNotEmpty() || !meal.hasRecipe }
         if (empty.isNotEmpty()) messages += "Keine Zutaten gefunden: ${empty.joinToString { it.first.dish }}"
-        if (done.isNotEmpty()) decide(wanted.map { (meal, recipe) -> choiceOf(recipe, meal.variant) }, wanted.map { it.first.servings }) { choices ->
-            update(choices.foldIndexed(items) { i, list, choice -> put(list, choice, wanted[i].first.servings, wanted[i].first.event) })
-            markImported(done.map { it.first }, lists.toList())
+        if (done.isNotEmpty()) decide(wanted.map { (meal, recipe) -> choiceOf(recipe, meal) }, wanted.map { it.first.servings }) { choices ->
+            take(done.map { (meal, recipes) ->
+                val mine = choices.filterIndexed { i, _ -> wanted[i].first === meal }
+                Taking(meal, meal.servings, mine, recipes.filter { r -> mine.none { it.recipe === r } }.map { choiceOf(it, meal) }, last[meal])
+            })
             messages += "Zutaten aus ${count(done.size, "Termin", "Terminen")} übernommen."
         }
     }
@@ -1065,7 +1358,7 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
                 if (meal.preparation && !meal.hasRecipe || meal.refs.isEmpty() && Planner.isErrand(event.description)) continue
                 val date = Instant.ofEpochMilli(event.begin).atZone(ZoneId.systemDefault()).toLocalDate()
                 val title = Planner.cleanTitle(event.title)
-                val dish = (meal.refs.firstOrNull() ?: known.second.best(title)?.first)?.let { byId[dishId(it)] }
+                val dish = (meal.refs.firstOrNull() ?: known.second.best(title)?.item)?.let { byId[dishId(it)] }
                 if (dish != null) recent.getOrPut(dish.id) { mutableListOf() } += date
                 if (date < today) continue
                 if (isOwn(event, own)) { if (taken[date]?.event == null) taken[date] = PlanDay(date, dish, title.takeIf { dish == null }, people = meal.servings, event = event.id) }
@@ -1156,8 +1449,8 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
         }
         plan = null
         if (replaced.isNotEmpty()) {
-            store.imported = store.imported.filterNot { CalendarEvent.id(it) in replaced }.toSet()
             update(ShoppingList.withdraw(items) { CalendarEvent.id(it) in replaced })
+            keepTaken(takenEvents.filterKeys { CalendarEvent.id(it) !in replaced })
         }
         // Bisherige Zuordnungen geänderter Termine gelten nicht mehr.
         planned = planned.filter { it.event.id !in written }
@@ -1172,16 +1465,18 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
 
     var cooking by mutableStateOf<CookingSession?>(null)
 
-    fun cook(recipe: Recipe, servings: Int? = null, variant: String? = null) { cooking = CookingSession(choiceOf(recipe, variant), servings) }
+    fun cook(choice: Choice, servings: Int? = null) { cooking = CookingSession(choice, servings) }
+    fun cook(recipe: Recipe, servings: Int? = null) = cook(choiceOf(recipe), servings)
     /** Enthält der Termin nur Zutaten, kommen die Schritte aus dem gespeicherten Rezept gleichen Namens. */
-    fun cookPlanned(recipe: Recipe, servings: Int?) {
-        val (saved, variant) = (if (recipe.hasSteps) null else known.second.best(recipe.title)) ?: return cook(recipe, servings)
+    fun cookPlanned(recipe: Recipe, meal: PlannedMeal) {
+        val (saved, variant) = (if (recipe.hasSteps) null else known.second.best(recipe.title)) ?: return cook(choiceOf(recipe, meal), meal.servings)
         work {
-            // Die Zutaten aus dem Termin gelten, nur die Zubereitung wird ergänzt.
-            cook(recipe.copy(text = choiceOf(fetch(saved).recipe, variant).current.text), servings)
+            // Die Zutaten aus dem Termin gelten, nur die Zubereitung wird ergänzt, bei mehreren Fassungen für jede ihre eigene.
+            val steps = fetch(saved).recipe
+            cook(choiceOf(recipe.copy(text = steps.text, variants = steps.variants.map { recipe.copy(title = it.title, text = it.text) }), variant), meal.servings)
         }
     }
-    fun cook(meal: PlannedMeal) = work { cook(recipesOf(meal).first(), meal.servings, meal.variant) }
+    fun cook(meal: PlannedMeal) = work { cook(choiceOf(recipesOf(meal).first(), meal), meal.servings) }
     fun cook(ref: RecipeRef) = work { cook(fetch(ref).recipe) }
 
     // ---- Clouds ----
@@ -1602,9 +1897,10 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
             recipes = part(Backup.Part.RECIPES) { ownRecipes() },
             settings = part(Backup.Part.SETTINGS) { store.settings(calendars.firstOrNull { it.id == calendar }?.name) },
             items = part(Backup.Part.LIST) { items },
-            imported = store.imported + store.importedLists,
+            imported = takenEvents.keys,
             favorites = part(Backup.Part.FAVORITES) { favorites },
-            created = System.currentTimeMillis())
+            created = System.currentTimeMillis(),
+            events = takenEvents.values.toList())
         io { (app.contentResolver.openOutputStream(target, "wt") ?: throw IOException("Datei nicht beschreibbar")).use { Backup.write(it, content) } }
         messages += "Backup gespeichert: ${parts.sorted().joinToString { it.label }}."
     }
@@ -1645,8 +1941,9 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
             }
             if (Backup.Part.LIST in parts) content.items?.let { list ->
                 update(list)
-                store.imported = content.imported
-                store.importedLists = content.imported
+                val (keys, lists) = content.imported.partition { CalendarEvent.isKey(it) }
+                keepTaken(keys.associateWith { TakenEvent(it) } + content.events.associateBy { it.event })
+                store.oldLists = lists.toSet()
             }
             if (Backup.Part.FAVORITES in parts) content.favorites?.let { keepFavorites(favorites + it) }
             if (Backup.Part.RECIPES in parts) content.recipes?.let { restoreRecipes(it, replace) }
@@ -1706,7 +2003,7 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
         const val LOOKAHEAD = 90
         /** Zeiträume beim Planen */
         val PLAN_DAYS = listOf(3, 7, 14)
-        /** So viele Tage zurück fragt die App noch, ob Zutaten fehlen: Wer für Dienstag plant, geht vielleicht erst am Mittwoch einkaufen. */
+        /** So viele Tage bleiben vergangene Gerichte stehen: Wer für Dienstag plant, kauft oder kocht vielleicht erst am Donnerstag. */
         const val OVERDUE = 3
         const val CALENDAR_NAME = "Einkaufsliste"
         const val PHOTO = "fotos/foto.jpg"

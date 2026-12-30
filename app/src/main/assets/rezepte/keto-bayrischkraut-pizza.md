@@ -12,9 +12,9 @@ Kategorie: Keto · Zeit: 65 Minuten
 - 50 ml Milch
 - 1 TL süßer Senf
 - 100 g Pizzakäse
-- Muskatnuss
-- Salz
-- Pfeffer
+- 1 Prise Muskatnuss
+- 1 Prise Salz
+- 1 Prise Pfeffer
 
 ### Für den Keto-Teig
 
@@ -31,8 +31,8 @@ Kategorie: Keto · Zeit: 65 Minuten
 
 - 100 ml passierte Tomaten
 - ½ Dose Tomatenmark
-- Oregano
-- Italienische Kräuter
+- 1 Prise Oregano
+- 1 Prise Italienische Kräuter
 
 ## Zubereitung
 

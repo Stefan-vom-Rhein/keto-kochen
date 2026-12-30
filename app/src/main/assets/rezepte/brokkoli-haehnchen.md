@@ -12,8 +12,8 @@ Kategorie: Keto · Zeit: 35 Minuten
 - 100 g Bergkäse oder Parmesan
 - 50 g grünes Pesto
 - 2 EL Olivenöl
-- Salz
-- Pfeffer
+- 1 Prise Salz
+- 1 Prise Pfeffer
 
 ## Zubereitung
 

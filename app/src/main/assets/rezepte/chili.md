@@ -7,7 +7,7 @@ Kategorie: Herzhaft · Zeit: 75 Minuten
 - 400 g Rinderhackfleisch
 - 4 kleine Zwiebeln
 - 4 Knoblauchzehen
-- 3 Dosen Tomatenmark
+- 3 kleine Dosen Tomatenmark
 - 200 ml Rinderbrühe
 - 1 Dose stückige Tomaten (400 g)
 - 2 Paprika
@@ -19,10 +19,10 @@ Kategorie: Herzhaft · Zeit: 75 Minuten
 - 500 g Kidneybohnen (Dose)
 - 30 g Schokolade (90 % Kakao)
 - 2 EL Öl
-- 2 EL Kümmel
+- 1 EL Kümmel
 - 2 EL Oregano
-- Salz
-- Pfeffer
+- 1 Prise Salz
+- 1 Prise Pfeffer
 
 ## Zubereitung
 

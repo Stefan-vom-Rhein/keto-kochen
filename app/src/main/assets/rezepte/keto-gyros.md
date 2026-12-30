@@ -11,8 +11,8 @@ Kategorie: Keto · Zeit: 25 Minuten
 - 30 g griechischer Joghurt oder Tsatsiki
 - 50 g Bergkäse
 - 1 EL Olivenöl
-- Salz
-- Pfeffer
+- 1 Prise Salz
+- 1 Prise Pfeffer
 
 ## Zubereitung
 

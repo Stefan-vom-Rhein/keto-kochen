@@ -12,10 +12,10 @@ Kategorie: Keto · Zeit: 20 Minuten
 - 1 Knoblauchzehe
 - 10 g Butter
 - Olivenöl
-- Pul Biber
-- Oregano
-- Salz
-- Pfeffer
+- 1 Prise Pul Biber
+- 1 Prise Oregano
+- 1 Prise Salz
+- 1 Prise Pfeffer
 
 ## Zubereitung
 

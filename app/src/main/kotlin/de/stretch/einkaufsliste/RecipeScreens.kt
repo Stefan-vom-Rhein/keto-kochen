@@ -138,10 +138,17 @@ private fun OneOf(labels: List<String>, selected: Int, onSelect: (Int) -> Unit) 
     labels.forEachIndexed { i, label -> FilterChip(i == selected, { onSelect(i) }, { Text(label) }) }
 }
 
-/** Welche Fassung des Rezepts es werden soll */
+/** Welche Fassung des Rezepts es werden soll. Solange das offen ist, zeigt die App weder Zutaten noch Schritte. */
 @Composable
 fun VariantChoice(choice: Choice, onChange: (Choice) -> Unit) {
-    if (choice.recipe.variants.size > 1) OneOf(choice.recipe.variants.map { it.title }, choice.variant) { onChange(choice.choose(it)) }
+    val names = choice.recipe.variants.map { it.title }
+    if (names.size < 2) return
+    if (!choice.needsVariant) return OneOf(names, choice.variant) { onChange(choice.choose(it)) }
+    Column(Modifier.padding(16.dp), Arrangement.spacedBy(12.dp)) {
+        Text("Welche Fassung?", style = MaterialTheme.typography.titleLarge)
+        Text("Zutaten und Mengen sind verschieden.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        names.forEachIndexed { i, name -> FilledTonalButton({ onChange(choice.choose(i)) }, Modifier.fillMaxWidth().height(56.dp)) { Text(name) } }
+    }
 }
 
 /** "Parmesan oder Bergkäse": Nur eine der Zutaten wird gebraucht. */
@@ -157,7 +164,7 @@ fun IngredientChoice(choice: Choice, index: Int, servings: Int?, onChange: (Choi
 fun ChoiceDialog(model: AppModel, choosing: Choosing) {
     var choices by remember(choosing) { mutableStateOf(choosing.choices) }
     AlertDialog({ model.choosing = null }, title = { Text("Was nimmst du?") },
-        confirmButton = { TextButton({ model.decided(choosing, choices) }) { Text("Übernehmen") } },
+        confirmButton = { TextButton({ model.decided(choosing, choices) }, enabled = choices.none { it.needsVariant }) { Text("Übernehmen") } },
         dismissButton = { TextButton({ model.choosing = null }) { Text("Abbrechen") } },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -166,7 +173,7 @@ fun ChoiceDialog(model: AppModel, choosing: Choosing) {
                     val change = { new: Choice -> choices = choices.mapIndexed { i, c -> if (i == n) new else c } }
                     Heading(choice.recipe.title)
                     VariantChoice(choice, change)
-                    choice.current.ingredients.indices.forEach { IngredientChoice(choice, it, choosing.servings[n], change) }
+                    if (!choice.needsVariant) choice.current.ingredients.indices.forEach { IngredientChoice(choice, it, choosing.servings[n], change) }
                 }
             }
         })
@@ -177,32 +184,35 @@ fun ChoiceDialog(model: AppModel, choosing: Choosing) {
 @Composable
 fun RecipeTopBar(model: AppModel, open: OpenRecipe) {
     var confirm by remember { mutableStateOf(false) }
+    // Was nur im Termin steht, lässt sich speichern, sonst nichts.
+    val ref = open.ref
     Bar(open.recipe.title, { model.opened = null }) {
-        FavoriteButton(model, open.ref)
+        if (ref != null) FavoriteButton(model, ref)
         Menu(buildList {
             add("Als MD-Datei speichern" to { model.review(listOf(open.recipe)) })
-            if (model.canHide(open.ref)) model.isHidden(open.ref).let {
-                add((if (it) "Wieder einblenden" else if (open.ref.source == Source.BUILTIN) "Ausblenden" else "Kein Rezept, ausblenden") to { model.setHidden(open.ref, !it) })
+            if (ref != null && model.canHide(ref)) model.isHidden(ref).let {
+                add((if (it) "Wieder einblenden" else if (ref.source == Source.BUILTIN) "Ausblenden" else "Kein Rezept, ausblenden") to { model.setHidden(ref, !it) })
             }
-            if (open.ref.source.isCloud || open.ref.source == Source.LIBRARY) add("Löschen" to { confirm = true })
+            if (ref != null && (ref.source.isCloud || ref.source == Source.LIBRARY)) add("Löschen" to { confirm = true })
         })
     }
-    if (confirm && open.ref.source == Source.LIBRARY) Confirm(
-        if (model.replacesBuiltin(open.ref)) "Deine Fassung von „${open.ref.title}“ löschen? Dann steht wieder das ursprüngliche Rezept in der Bibliothek."
-        else "„${open.ref.title}“ aus der Bibliothek löschen?", "Löschen", { confirm = false }) { model.deleteFromLibrary(open.ref) }
-    else if (confirm) Confirm(model.trashQuestion(open.ref), "Löschen", { confirm = false }) { model.trash(open.ref) }
+    if (!confirm || ref == null) return
+    if (ref.source == Source.LIBRARY) Confirm(
+        if (model.replacesBuiltin(ref)) "Deine Fassung von „${ref.title}“ löschen? Dann steht wieder das ursprüngliche Rezept in der Bibliothek."
+        else "„${ref.title}“ aus der Bibliothek löschen?", "Löschen", { confirm = false }) { model.deleteFromLibrary(ref) }
+    else Confirm(model.trashQuestion(ref), "Löschen", { confirm = false }) { model.trash(ref) }
 }
 
 @Composable
 fun RecipeView(model: AppModel, open: OpenRecipe) {
     val recipe = open.recipe
-    var choice by remember { mutableStateOf(model.choiceOf(recipe)) }
+    val choice = open.choice
     val current = choice.result()
     var servings by rememberSaveable { mutableStateOf(current.servings) }
     var excluded by remember { mutableStateOf(current.home()) }
     val change = { new: Choice ->
         if (new.variant != choice.variant) { servings = new.current.servings; excluded = new.result().home() }
-        choice = new
+        open.choice = new
         model.remember(new)
     }
     var editing by rememberSaveable { mutableStateOf(false) }
@@ -211,7 +221,7 @@ fun RecipeView(model: AppModel, open: OpenRecipe) {
     if (editing) {
         OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().height(480.dp).padding(16.dp))
         Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button({ if (model.isDocument(open.ref)) confirm = true else model.saveRecipe(open, text) }) { Text("Speichern") }
+            Button({ if (open.ref?.let(model::isDocument) == true) confirm = true else model.saveRecipe(open, text) }) { Text("Speichern") }
             TextButton({ editing = false; text = recipe.text }) { Text("Abbrechen") }
         }
         if (confirm) Confirm("Das Google-Dokument wird durch reinen Text ersetzt. Formatierungen und Bilder gehen verloren.", "Ersetzen", { confirm = false }) { model.saveRecipe(open, text) }
@@ -220,6 +230,8 @@ fun RecipeView(model: AppModel, open: OpenRecipe) {
     val ingredients = current.ingredientsFor(servings)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item { VariantChoice(choice, change) }
+        fun edit() = item { OutlinedButton({ editing = true }, Modifier.fillMaxWidth().padding(16.dp, 0.dp)) { Text("Rezept bearbeiten") } }
+        if (choice.needsVariant) { if (open.editable) edit(); return@LazyColumn }
         item {
             Row(Modifier.fillMaxWidth().padding(end = 16.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                 Heading("Zutaten")
@@ -237,11 +249,15 @@ fun RecipeView(model: AppModel, open: OpenRecipe) {
         if (home.isNotEmpty()) item { Heading("Bestimmt zu Hause") }
         rows(home)
         item {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(Modifier.padding(16.dp, 16.dp, 16.dp, 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 val chosen = ingredients.filterIndexed { i, _ -> i !in excluded }
                 Button({ model.addIngredients(chosen, choice.title); model.opened = null }, Modifier.fillMaxWidth(), enabled = chosen.isNotEmpty()) { Text("Auf die Einkaufsliste") }
-                OutlinedButton({ model.cook(recipe, servings) }, Modifier.fillMaxWidth()) { Text("Kochen") }
-                if (open.editable) OutlinedButton({ editing = true }, Modifier.fillMaxWidth()) { Text("Rezept bearbeiten") }
+                OutlinedButton({ model.cook(choice, servings) }, Modifier.fillMaxWidth()) { Text("Kochen") }
+            }
+        }
+        if (open.editable) edit()
+        item {
+            Column(Modifier.padding(16.dp)) {
                 Text(if (current.steps.isEmpty()) current.text else current.steps.withIndex().joinToString("\n\n") { (i, s) -> "${i + 1}. $s" })
             }
         }
@@ -262,7 +278,7 @@ fun FoundView(model: AppModel, found: Found) {
                 ListItem({ Text(f.recipe.title) }, Modifier.clickable { toggle() },
                     leadingContent = { Checkbox(f in chosen, { toggle() }) },
                     supportingContent = {
-                        Text(listOfNotNull(needed.joinToString().ifEmpty { null }, home.joinToString().ifEmpty { null }?.let { "Bestimmt zu Hause: $it" }).joinToString("\n"))
+                        Text(if (f.recipe.variants.size > 1) f.recipe.info else listOfNotNull(needed.joinToString().ifEmpty { null }, home.joinToString().ifEmpty { null }?.let { "Bestimmt zu Hause: $it" }).joinToString("\n"))
                     })
             }
         }

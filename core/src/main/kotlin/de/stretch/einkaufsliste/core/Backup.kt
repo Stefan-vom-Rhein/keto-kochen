@@ -21,10 +21,12 @@ object Backup {
         val recipes: Map<String, () -> ByteArray>? = null,
         val settings: JSONObject? = null,
         val items: List<ShoppingItem>? = null,
-        /** Schon übernommene Termine und Zutatenlisten, damit sie nicht noch einmal auf die Liste kommen */
+        /** Schlüssel der übernommenen Termine; vor Version 1.15 standen hier auch die Zutatenlisten daraus. */
         val imported: Set<String> = emptySet(),
         val favorites: Set<String>? = null,
         val created: Long = 0,
+        /** Die übernommenen Termine, wie sie dabei aussahen; leer in Backups aus älteren Versionen */
+        val events: List<TakenEvent> = emptyList(),
     ) {
         val parts get() = Part.entries.filter { when (it) { Part.RECIPES -> recipes; Part.SETTINGS -> settings; Part.LIST -> items; Part.FAVORITES -> favorites } != null }.toSet()
     }
@@ -38,7 +40,7 @@ object Backup {
         entry(HEAD, JSONObject().put("art", "einkaufsliste").put("version", 1).put("erstellt", content.created).toString().toByteArray())
         content.recipes?.let { all -> entry("rezepte.json", JSONArray(all.keys).toString().toByteArray()); all.forEach { (name, bytes) -> entry(FOLDER + name, bytes()) } }
         content.settings?.let { entry("einstellungen.json", it.toString().toByteArray()) }
-        content.items?.let { entry("einkaufsliste.json", JSONObject().put("posten", ShoppingList.toJson(it)).put("kochtage", JSONObject(ShoppingList.due(it))).put("termine", JSONArray(content.imported)).toString().toByteArray()) }
+        content.items?.let { entry("einkaufsliste.json", JSONObject().put("posten", ShoppingList.toJson(it)).put("kochtage", JSONObject(ShoppingList.due(it))).put("termine", JSONArray(content.imported)).put("uebernommen", TakenEvent.toJson(content.events)).toString().toByteArray()) }
         content.favorites?.let { entry("favoriten.json", JSONArray(it).toString().toByteArray()) }
     }
 
@@ -73,6 +75,7 @@ object Backup {
                 imported = list?.optJSONArray("termine").items().map { it.toString() }.toSet(),
                 favorites = json("favoriten.json")?.let { JSONArray(it).items().map { i -> i.toString() }.toSet() },
                 created = head.optLong("erstellt"),
+                events = list?.optJSONArray("uebernommen")?.let { TakenEvent.fromJson(it) }.orEmpty(),
             )
         } catch (e: org.json.JSONException) {
             throw IOException("Backup ist beschädigt")

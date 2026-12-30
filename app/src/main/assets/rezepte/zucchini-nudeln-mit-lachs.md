@@ -10,8 +10,8 @@ Kategorie: Keto · Zeit: 25 Minuten
 - 30 g Parmesan
 - 1 EL Olivenöl
 - 20 g Walnüsse (optional)
-- Salz
-- Pfeffer
+- 1 Prise Salz
+- 1 Prise Pfeffer
 
 ## Zubereitung
 

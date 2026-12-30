@@ -17,8 +17,8 @@ Kategorie: Keto · Zeit: 30 Minuten
 - 1 EL Butter
 - 1 TL Senf
 - ½ Knoblauchzehe
-- Salz
-- Pfeffer
+- 1 Prise Salz
+- 1 Prise Pfeffer
 
 ## Zubereitung
 

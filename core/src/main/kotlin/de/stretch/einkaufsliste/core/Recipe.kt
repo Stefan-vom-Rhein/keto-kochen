@@ -50,31 +50,52 @@ data class Recipe(
     }
 }
 
-/** Was bei einem Rezept gewählt ist: die Fassung und bei "Parmesan oder Bergkäse" je Zutat die Möglichkeit. */
-data class Choice(val recipe: Recipe, val variant: Int = 0, val options: Map<Int, Int> = emptyMap()) {
+/**
+ * Was bei einem Rezept gewählt ist: die Fassung und bei "Parmesan oder Bergkäse" je Zutat die Möglichkeit.
+ * [isSure]: Die Fassung steht fest. Sonst ist [variant] nur ein Platzhalter, etwa die vom letzten Mal.
+ */
+data class Choice(val recipe: Recipe, val variant: Int = 0, val options: Map<Int, Int> = emptyMap(), val isSure: Boolean = false) {
     val current get() = recipe.variants.getOrNull(variant) ?: recipe
-    /** "Keto-Teig (Pizza)"; nennt die Fassung das Gericht schon selbst, genügt ihr Name. */
-    val title get() = if (current === recipe) recipe.title else current.title.let { v ->
-        val own = Planner.tokens(v)
-        if (recipe.text.isBlank() || Planner.tokens(recipe.title).any { it in own }) v else "${recipe.title} ($v)"
-    }
+    val title get() = if (current === recipe) recipe.title else title(recipe.title, current.title, recipe.text.isBlank())
+    /** Erst ist eine Fassung zu wählen, denn jede hat andere Zutaten und Mengen. */
+    val needsVariant get() = recipe.variants.size > 1 && !isSure
     /** Ist etwas zu entscheiden, das auf die Einkaufsliste kommt? "Senf oder Honig" aus dem Vorrat gehört nicht dazu. */
-    val isOpen get() = recipe.variants.size > 1 || current.ingredients.any { i -> i.options.any { !ShoppingList.isHome(it) } }
+    val isOpen get() = needsVariant || current.ingredients.any { i -> i.options.any { !ShoppingList.isHome(it) } }
 
-    fun choose(variant: Int) = if (variant == this.variant) this else Choice(recipe, variant)
+    fun choose(variant: Int) = if (variant == this.variant) copy(isSure = true) else Choice(recipe, variant, isSure = true)
     fun choose(ingredient: Int, option: Int) = copy(options = options + (ingredient to option))
     fun chosen(ingredient: Int): Ingredient = current.ingredients[ingredient].let { it.options.getOrNull(options[ingredient] ?: 0) ?: it }
     fun result(): Recipe = current.copy(title = title, variants = emptyList(), ingredients = current.ingredients.indices.map(::chosen))
+
+    companion object {
+        /**
+         * "Keto-Teig (Pizza)"; nennt die Fassung das Gericht schon selbst ("Vegane Pfannkuchen"), genügt ihr Name.
+         * [alone]: Jede Fassung ist ein eigenes Gericht.
+         */
+        fun title(recipe: String, variant: String, alone: Boolean = false): String {
+            val (all, own) = Planner.tokens(recipe) to Planner.tokens(variant)
+            return if (alone || own == all || own.any { it in all } && !all.containsAll(own)) variant else "$recipe ($variant)"
+        }
+
+        /** Die Fassung, die unter einem der Namen [dishes] auf der Einkaufsliste steht. Ältere Versionen haben dort nur "Pizza" geschrieben. */
+        fun variantOf(recipe: String, variants: List<String>, dishes: Collection<String>, alone: Boolean = false): String? =
+            variants.firstOrNull { title(recipe, it, alone) in dishes } ?: variants.firstOrNull { it in dishes }
+        fun variantOf(recipe: Recipe, dishes: Collection<String>): String? = variantOf(recipe.title, recipe.variants.map { it.title }, dishes, recipe.text.isBlank())
+    }
 }
 
 /** Ein Rezept beim Prüfen vor dem Speichern: Titel und Art stehen in eigenen Feldern, [body] ist der übrige Text. */
 data class RecipeDraft(val title: String, val diet: Diet, val body: String) {
-    val markdown get() = "# ${title.trim().ifEmpty { "Rezept" }}\n\n" +
-        (if (diet == Diet.OTHER) "" else "Kategorie: ${diet.label}" + if (info.containsMatchIn(body)) " · " else "\n\n") + body.trim() + "\n"
+    val markdown: String get() {
+        // Keto und Vegan gehen einer anderen Kategorie vor, die noch im Text steht.
+        val text = body.trim().let { if (diet == Diet.OTHER) it else it.replace(category, "").trimStart() }
+        return "# ${title.trim().ifEmpty { "Rezept" }}\n\n" + (if (diet == Diet.OTHER) "" else "Kategorie: ${diet.label}" + if (info.containsMatchIn(text)) " · " else "\n\n") + text + "\n"
+    }
 
     companion object {
-        private val info = Regex("""^\s*(?:Zeit|Ergibt):""")
+        private val info = Regex("""^(?:Zeit|Ergibt):""")
         private val tag = Regex("""^Kategorie: (?:Keto|Vegan)\b[ ·]*""")
+        private val category = Regex("""^Kategorie:[^·\n]*[ ·]*""")
 
         fun of(recipe: Recipe): RecipeDraft {
             val diet = Diet.of(recipe.title, recipe)
@@ -255,6 +276,8 @@ object RecipeParser {
         ?.replace(rx("""\s*\b(?:min|minuten)\b\.?""", ignore), " Minuten")?.replace(rx("""\s*\b(?:std|h)\b\.?""", ignore), " Stunden")?.replace(rx("""\b1 Stunden"""), "1 Stunde")?.replace(rx("""\s+"""), " ")?.trim()
 
     private val sourceLine = Regex("""^\W*quelle\s*:\s*(\S.*)$""", ignore)
+    /** "Pasta" oder "Herzhaft"; Keto und Vegan erkennt [Diet]. */
+    private val category = Regex("""^\W*kategorien?\s*:[\s*_]*(\p{L}[^·|]*)""", ignore)
 
     /** "Für 200 g": Menge statt Portionen */
     private val yields = Regex("""^(?:für|ergibt)\s*:?\s*(?:ca\.?\s*)?(\d+\s*(?:g|kg|ml|l|stück|gläser|glas|flaschen?))\b\W*$""", ignore)
@@ -264,15 +287,21 @@ object RecipeParser {
 
     internal fun clean(recipe: Recipe, diet: Diet): String = buildString {
         append("# ").append(recipe.title).append("\n\n")
-        val info = listOfNotNull(diet.takeIf { it != Diet.OTHER }?.let { "Kategorie: ${it.label}" }, time(recipe.text)?.let { "Zeit: $it" },
+        val kind = if (diet == Diet.OTHER) recipe.text.lines().firstNotNullOfOrNull { category.find(it) }?.groupValues?.get(1)?.trim(' ', '*', '_') else diet.label
+        val info = listOfNotNull(kind?.let { "Kategorie: $it" }, time(recipe.text)?.let { "Zeit: $it" },
             recipe.text.lines().firstNotNullOfOrNull { l -> l.split('·').firstNotNullOfOrNull { yields.find(it.trim()) } }?.let { "Ergibt: ${it.groupValues[1]}" })
         if (info.isNotEmpty()) append(info.joinToString(" · ")).append("\n\n")
-        if (recipe.variants.size > 1) recipe.variants.forEach { append("## Variante: ").append(it.title).append("\n\n").append(cleanBody(it, "###")).append('\n') }
-        else append(cleanBody(recipe, "##"))
+        if (recipe.variants.size > 1) {
+            // Tipps, die für alle Fassungen gelten, stehen einmal am Ende.
+            val shared = recipe.variants.map { split(it.text.lines()).notes }.reduce { a, b -> a.takeLast(a.asReversed().zip(b.asReversed()).takeWhile { (x, y) -> x == y }.size) }.dropWhile { !isNote(it) || !isBareHeading(it) }
+            recipe.variants.forEach { append("## Variante: ").append(it.title).append("\n\n").append(cleanBody(it, "###", shared.size)).append('\n') }
+            if (shared.isNotEmpty()) append(cleanNotes(shared, "##").trimStart())
+        } else append(cleanBody(recipe, "##"))
         recipe.text.lines().firstNotNullOfOrNull { sourceLine.find(it) }?.let { setLength(trimEnd().length); append("\n\nQuelle: ").append(it.groupValues[1]) }
     }.trimEnd() + "\n"
 
-    private fun cleanBody(recipe: Recipe, level: String) = buildString {
+    /** [shared]: So viele Zeilen der Tipps am Ende gehören nicht nur zu diesem Rezept. */
+    private fun cleanBody(recipe: Recipe, level: String, shared: Int = 0) = buildString {
         val parts = split(recipe.text.lines())
         val own = parts.ingredients == recipe.ingredients
         // Ganze Zeilen sagen mehr als Name und Menge: "2 Zwiebeln, fein gewürfelt".
@@ -294,8 +323,12 @@ object RecipeParser {
         val steps = steps(if (own) parts.steps else recipe.text.lines())
         if (steps.isNotEmpty()) append('\n').append(level).append(" Zubereitung\n\n")
         steps.forEachIndexed { i, s -> append(i + 1).append(". ").append(s.replace("\n", "\n   ")).append('\n') }
+        if (own) append(cleanNotes(parts.notes.dropLast(shared), level))
+    }
+
+    private fun cleanNotes(notes: List<String>, level: String) = buildString {
         var first = true
-        for (note in if (own) parts.notes else emptyList()) {
+        for (note in notes) {
             val line = clean(note)
             if (line.isEmpty()) continue
             if (isNote(note) && isBareHeading(note)) { append('\n').append(level).append(' ').append(line.trimEnd(':')).append("\n"); first = true; continue }

@@ -23,7 +23,7 @@ class NotesTest {
 
     @Test fun notizenSindKeineRezepte() {
         val note = RecipeParser.parse("X", "Beispiel:\n\n- 1 Bund Thymian\n- 2 EL Butter")
-        assertEquals(listOf(false, false, false, true), listOf("EINKAUFSLISTE-FORMAT.md", "uebergabe-app.pdf", "MUSE.md", "Keto Kaffee Mouse").map { RecipeParser.isRecipe(it, note) })
+        assertEquals(listOf(false, false, false, true), listOf("EINKAUFSLISTE-FORMAT.md", "uebergabe-app.pdf", "MUSE.md", "Keto-Kaffee-Mousse").map { RecipeParser.isRecipe(it, note) })
         assertEquals(false, RecipeParser.isRecipe("Unbenanntes Dokument", RecipeParser.parse("X", "")))
     }
 

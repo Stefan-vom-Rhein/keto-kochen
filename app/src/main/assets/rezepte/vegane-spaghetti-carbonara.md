@@ -13,8 +13,8 @@ Kategorie: Vegan · Zeit: 45 Minuten und Einweichzeit
 - 75 g Erbsen (tiefgekühlt)
 - 2 Knoblauchzehen
 - 1 EL Olivenöl
-- Salz
-- Pfeffer
+- 1 Prise Salz
+- 1 Prise Pfeffer
 
 ### Für den Kokos-Bacon
 

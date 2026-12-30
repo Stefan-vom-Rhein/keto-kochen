@@ -11,8 +11,8 @@ Kategorie: Keto · Zeit: 50 Minuten
 - 100 ml Orangensaft
 - 50 ml Rotwein
 - 2 EL Apfelessig
-- Salz
-- Pfeffer
+- 1 Prise Salz
+- 1 Prise Pfeffer
 
 ## Zubereitung
 

@@ -17,7 +17,9 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
@@ -33,11 +35,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import de.stretch.einkaufsliste.core.Categories
 import de.stretch.einkaufsliste.core.Ingredient
+import de.stretch.einkaufsliste.core.Purchase
 import de.stretch.einkaufsliste.core.ShoppingItem
 import de.stretch.einkaufsliste.core.ShoppingList
 import kotlinx.coroutines.flow.first
@@ -102,7 +106,7 @@ fun AppScreen(model: AppModel) {
                 edited != null -> Bar("Rezept prüfen", back)
                 collected.isNotEmpty() -> Bar("${collected.size} Rezepte gefunden", back)
                 found != null -> Bar("Erkannte Rezepte", back)
-                cooking != null -> Bar(cooking.choice.title, back)
+                cooking != null -> Bar(if (cooking.choice.needsVariant) cooking.recipe.title else cooking.choice.title, back)
                 open != null -> RecipeTopBar(model, open)
                 plan != null -> Bar("Woche planen", back)
                 tab == Tab.LIST -> ListTopBar(model) { tab = Tab.SETTINGS }
@@ -196,8 +200,18 @@ fun <I> ActivityResultLauncher<I>.open(model: AppModel, input: I, missing: Strin
     try { launch(input) } catch (e: ActivityNotFoundException) { model.messages += missing }
 
 @Composable
-fun Heading(text: String, overdue: Boolean = false) = Text(text, Modifier.padding(16.dp, 16.dp, 16.dp, 4.dp),
+fun Heading(text: String, overdue: Boolean = false, modifier: Modifier = Modifier) = Text(text, modifier.padding(16.dp, 16.dp, 16.dp, 4.dp),
     style = MaterialTheme.typography.titleSmall, color = if (overdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+
+/** Überschrift eines Gerichts; Antippen öffnet das Rezept. */
+@Composable
+private fun DishHeading(text: String, overdue: Boolean, onOpen: () -> Unit) {
+    val color = if (overdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+    Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Rezept öffnen", onClick = onOpen).heightIn(min = 48.dp).padding(16.dp, 12.dp, 16.dp, 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(text, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleSmall, color = color)
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = color)
+    }
+}
 
 @Composable
 private fun Periods(value: Int, onChoose: (Int) -> Unit) = AppModel.PERIODS.forEach { d -> FilterChip(value == d, { onChoose(d) }, { Text("$d Tage") }) }
@@ -219,7 +233,7 @@ private fun ListTopBar(model: AppModel, onSettings: () -> Unit) {
             if (model.items.isNotEmpty()) add("Liste leeren" to { confirmClear = true })
         })
     }
-    if (confirmClear) Confirm("Alle Einträge löschen${if (model.later > 0) ", auch die für später" else ""}? Kalendertermine kannst du danach erneut übernehmen.", "Löschen", { confirmClear = false }) { model.clear() }
+    if (confirmClear) Confirm("Alle Einträge löschen${if (model.later > 0) ", auch die für später" else ""}? Gerichte, die noch nicht ganz gekauft sind, kannst du danach erneut aus dem Kalender übernehmen.", "Löschen", { confirmClear = false }) { model.clear() }
 }
 
 @Composable
@@ -241,14 +255,19 @@ private fun ListView(model: AppModel, onCalendar: () -> Unit) {
     val open = ShoppingList.groups(model.shown, model.byDish, due)
     val home = model.shown.filter { it.home }.sortedBy { it.name.lowercase() }
     val done = model.shown.filter { it.checked && !it.home }
+    // Nicht in der Liste: Kommt der Hinweis erst später dazu, stünde er dort oberhalb des Bildschirms.
+    if (model.missing > 0) TextButton(onCalendar, Modifier.padding(horizontal = 4.dp)) {
+        Text(count(model.missing, "Gericht", "Gerichte") + if (model.changed == model.missing) " im Kalender geändert" else " aus dem Kalender noch übernehmen")
+    }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 80.dp)) {
-        if (model.missing > 0) item(key = "kalender") {
-            TextButton(onCalendar, Modifier.padding(horizontal = 4.dp)) { Text("${count(model.missing, "Gericht", "Gerichte")} aus dem Kalender noch übernehmen") }
-        }
         if (open.isEmpty() && home.isEmpty()) item(key = "leer") { Hint(if (model.later > 0) "In den nächsten ${model.listDays} Tagen ist nichts fällig." else if (model.items.isEmpty()) "Die Liste ist leer." else "Nichts mehr offen.") }
         open.forEach { (title, group) ->
             val day = if (model.byDish) due[title] else null
-            item(key = "gruppe:$title") { Heading(title + if (day != null) " · ${dayText(day)}" else "", overdue = day != null && day < today()) }
+            item(key = "gruppe:$title") {
+                val text = title + if (day != null) " · ${dayText(day)}" else ""
+                val overdue = day != null && day < today()
+                if (model.byDish && title != ShoppingList.SHARED && title != ShoppingList.OWN) DishHeading(text, overdue) { model.openDish(title) } else Heading(text, overdue)
+            }
             items(group, key = { it.id }) { i ->
                 // Steht das Gericht schon in der Überschrift, braucht es die Zeile darunter nicht.
                 val named = model.byDish && title in i.sources
@@ -259,9 +278,9 @@ private fun ListView(model: AppModel, onCalendar: () -> Unit) {
         if (home.isNotEmpty()) item(key = "zuhause") { HomeItems(home, model) }
         if (done.isNotEmpty()) {
             item(key = "erledigt") {
-                Row(Modifier.fillMaxWidth().padding(end = 8.dp), Arrangement.SpaceBetween, Alignment.Bottom) {
-                    Heading("Erledigt (${done.size})")
-                    TextButton({ model.removeChecked() }) { Text("Leeren") }
+                Row(Modifier.fillMaxWidth().padding(end = 8.dp), Arrangement.SpaceBetween) {
+                    Heading("Erledigt (${done.size})", modifier = Modifier.alignByBaseline())
+                    TextButton({ model.removeChecked() }, Modifier.alignByBaseline()) { Text("Leeren") }
                 }
             }
             items(done, key = { it.id }) { ItemRow(it, model, it.sources.joinToString()) { editing = it } }
@@ -336,42 +355,48 @@ private fun CalendarView(model: AppModel) {
     }
     var showCalendars by rememberSaveable { mutableStateOf(false) }
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        AssistChip({ showCalendars = true }, { Text(model.calendars.firstOrNull { it.id == model.calendar }?.name ?: "Kalender wählen") })
+        // Der Kalender steht hinten: Er wechselt selten, der Zeitraum soll ganz zu sehen sein.
         Periods(model.days, model::chooseDays)
+        AssistChip({ showCalendars = true }, { Text(model.calendars.firstOrNull { it.id == model.calendar }?.name ?: "Kalender wählen") })
     }
     if (showCalendars) CalendarDialog(model) { showCalendars = false }
     if (model.calendar == null) return Hint("Die App liest genau einen Kalender. Heißt er „${AppModel.CALENDAR_NAME}“, wird er von selbst gewählt.", "Kalender wählen") { showCalendars = true }
     if (model.agent == Agent.APP) FilledTonalButton({ model.openPlan() }, Modifier.padding(16.dp, 4.dp), enabled = model.busy == 0) { Text("Woche planen") }
     var all by rememberSaveable { mutableStateOf(false) }
-    // Offen ist, was Zutaten hat und noch nicht auf der Liste steht.
-    val open = model.meals.filter { it.isOpen }
-    val shown = if (all) model.meals else open
+    // Übernommene Gerichte bleiben stehen, und Vorbereitungen gehören dazu; ausgeblendet ist nur, was mit dem Kochen nichts zu tun hat.
+    val dishes = model.meals.filter { it.isDish }
+    val cooking = model.meals.filter { it.isDish || it.preparation }
+    val shown = if (all) model.meals else cooking
     val format = remember { SimpleDateFormat("EEEE, d. MMMM", Locale.GERMAN) }
     Column(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.weight(1f)) {
-            val selectable = open.filter { it.duplicateOf == null }
-            if (selectable.isNotEmpty()) item {
-                val every = selectable.all { it.selected }
-                TextButton({ model.selectAll(!every) }, Modifier.padding(horizontal = 8.dp)) { Text(if (every) "Keine auswählen" else "Alle auswählen") }
+            val open = dishes.filter { it.isOpen && it.duplicateOf == null }
+            if (dishes.isNotEmpty()) item {
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp, end = 8.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                    val done = dishes.count { it.imported && it.change == null }
+                    Text(count(dishes.size, "Gericht", "Gerichte") + if (done > 0) ", $done übernommen" else "", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    val every = open.all { it.selected }
+                    if (open.isNotEmpty()) TextButton({ model.selectAll(!every) }) { Text(if (every) "Keine auswählen" else "Alle auswählen") }
+                }
             }
-            if (shown.isEmpty()) item { Hint("Keine offenen Einkaufslisten in den nächsten ${model.days} Tagen.") }
+            if (shown.isEmpty()) item { Hint("Keine Gerichte in den nächsten ${model.days} Tagen.") }
             shown.groupBy { format.format(Date(it.event.begin)) }.forEach { (day, meals) ->
-                val overdue = model.isOverdue(meals[0])
-                item(key = day) { Heading(if (overdue) "Überfällig · $day" else day, overdue) }
+                val overdue = meals.any(model::isOverdue)
+                item(key = day) { Heading(if (overdue) "Überfällig · $day" else if (model.isPast(meals[0])) "Vergangen · $day" else day, overdue) }
                 items(meals, key = { it.event.key }) { MealRow(it, model) { assigning = it } }
             }
             item {
                 Column(Modifier.padding(horizontal = 8.dp)) {
-                    val later = model.laterMeals.count { !it.imported }
+                    val later = model.laterMeals.size
                     if (later > 0) TextButton({ model.chooseDays(AppModel.LOOKAHEAD) }) { Text("${count(later, "Gericht", "Gerichte")} später anzeigen") }
-                    val others = model.meals.size - open.size
-                    if (others > 0) TextButton({ all = !all }) { Text(if (all) "Nur offene Einkaufslisten" else "${count(others, "weiteren Termin", "weitere Termine")} anzeigen") }
+                    val others = model.meals.size - cooking.size
+                    if (others > 0) TextButton({ all = !all }) { Text(if (all) "Nur Gerichte anzeigen" else "${count(others, "weiteren Termin", "weitere Termine")} anzeigen") }
                 }
             }
         }
-        val count = shown.count { it.selected && it.hasRecipe }
+        val count = shown.count { it.selected && it.isOpen }
         Button({ model.importMeals() }, Modifier.fillMaxWidth().padding(16.dp), enabled = count > 0 && model.busy == 0) {
-            Text(if (count == 0) "Kein Gericht ausgewählt" else "Zutaten übernehmen ($count)")
+            Text(if (count > 0) "Zutaten übernehmen ($count)" else if (dishes.isNotEmpty() && dishes.none { it.isOpen }) "Alles übernommen" else "Kein Gericht ausgewählt")
         }
     }
     assigning?.let { meal -> PickRecipe(model.allRecipes(), if (meal.inline.isEmpty()) null else ({ assigning = null; model.showMeal(meal) }), { assigning = null }) { model.assign(meal, it); assigning = null } }
@@ -404,33 +429,60 @@ fun CreateCalendar(model: AppModel, onDone: () -> Unit = {}) {
 }
 
 @Composable
-private fun MealRow(meal: PlannedMeal, model: AppModel, onAssign: () -> Unit) = ListItem(
-    modifier = Modifier.clickable(onClick = onAssign),
-    leadingContent = { Checkbox(meal.selected, { model.toggleMeal(meal) }, enabled = meal.hasRecipe) },
-    headlineContent = { Text(meal.event.title.ifBlank { "(ohne Titel)" }) },
-    supportingContent = {
-        val source = when {
-            meal.inline.isNotEmpty() -> "Im Termin: ${meal.inline.joinToString { it.title }}"
-            meal.refs.isNotEmpty() -> "${meal.refTitle} · ${model.label(meal.refs[0].source)}"
-            meal.preparation -> "Vorbereitung, kein Gericht"
-            else -> "Kein Rezept – antippen zum Zuordnen"
-        }
-        Text(when {
-            meal.imported -> "$source · schon übernommen"
-            meal.duplicateOf != null -> "Gleiche Zutaten wie „${meal.duplicateOf}“"
-            else -> source
-        })
-    },
-    trailingContent = if (!meal.hasRecipe) null else ({ Servings(meal.servings) { model.setServings(meal, it) } }),
-)
+private fun MealRow(meal: PlannedMeal, model: AppModel, onAssign: () -> Unit) {
+    // Eine Vorbereitung hat keinen Einkauf, auch wenn eine ältere Version einmal Zutaten aus ihr übernommen hat.
+    val purchase = if (meal.isDish) model.purchase(meal) else null
+    // Übernommen und seither unverändert: Da gibt es nichts mehr auszuwählen.
+    val done = purchase != null && !meal.isOpen
+    ListItem(
+        modifier = Modifier.clickable(onClickLabel = if (done) "Rezept öffnen" else "Rezept zuordnen") { if (done) model.openMeal(meal) else onAssign() },
+        leadingContent = {
+            if (done) Box(Modifier.size(48.dp), Alignment.Center) { Icon(if (purchase == Purchase.DONE) Icons.Default.Check else Icons.Default.ShoppingCart, null, tint = MaterialTheme.colorScheme.primary) }
+            // Hier gibt es nichts einzukaufen.
+            else if (meal.preparation && !meal.hasRecipe) Box(Modifier.size(48.dp), Alignment.Center) { Icon(Icons.Default.DateRange, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+            else Checkbox(meal.selected, { model.toggleMeal(meal) }, enabled = meal.isOpen)
+        },
+        headlineContent = { Text(meal.event.title.ifBlank { "(ohne Titel)" }) },
+        supportingContent = {
+            val source = when {
+                meal.duplicateOf != null -> "Gleiche Zutaten wie „${meal.duplicateOf}“"
+                meal.inline.isNotEmpty() -> "Im Termin: ${meal.inline.joinToString { it.title }}"
+                meal.refs.isNotEmpty() -> "${model.titleOf(meal)} · ${model.label(meal.refs[0].source)}"
+                meal.preparation -> "Vorbereitung, kein Gericht"
+                else -> "Kein Rezept – antippen zum Zuordnen"
+            }
+            Column {
+                Text(source + if (purchase != null && meal.servings != null) " · ${meal.servings} Pers." else "")
+                if (meal.change != null) Text("Geändert: ${meal.change}", color = MaterialTheme.colorScheme.error)
+            }
+        },
+        trailingContent = if (purchase != null) ({ PurchaseState(purchase) { model.release(meal) } })
+            else if (meal.hasRecipe) ({ Servings(meal.servings, "Schon gekauft" to { model.markBought(meal) }) { model.setServings(meal, it) } }) else null,
+    )
+}
 
-/** Ohne Angabe gilt die Portionszahl des Rezepts. */
+/** Wie weit der Einkauf ist. Antippen nimmt das Gericht zurück, falls es ein Versehen war. */
 @Composable
-fun Servings(value: Int?, onChange: (Int?) -> Unit) {
+private fun PurchaseState(purchase: Purchase, onRelease: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        TextButton({ open = true }) {
+            Text(purchase.label, Modifier.widthIn(max = 96.dp), color = if (purchase == Purchase.DONE) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End)
+        }
+        DropdownMenu(open, { open = false }) {
+            DropdownMenuItem({ Text(if (purchase == Purchase.DONE) "Doch nicht gekauft" else "Von der Liste nehmen") }, { open = false; onRelease() })
+        }
+    }
+}
+
+/** Ohne Angabe gilt die Portionszahl des Rezepts. [extra] steht im Menü ganz oben. */
+@Composable
+fun Servings(value: Int?, extra: Pair<String, () -> Unit>? = null, onChange: (Int?) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         TextButton({ open = true }) { Text(value?.let { "$it Pers." } ?: "wie Rezept") }
         DropdownMenu(open, { open = false }) {
+            if (extra != null) { DropdownMenuItem({ Text(extra.first) }, { open = false; extra.second() }); HorizontalDivider() }
             DropdownMenuItem({ Text("wie Rezept") }, { open = false; onChange(null) })
             (1..12).forEach { n -> DropdownMenuItem({ Text("$n Pers.") }, { open = false; onChange(n) }) }
         }

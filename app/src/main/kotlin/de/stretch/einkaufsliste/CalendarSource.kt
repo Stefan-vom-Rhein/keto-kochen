@@ -9,9 +9,12 @@ import android.provider.CalendarContract
 import android.provider.CalendarContract.Calendars
 import android.provider.CalendarContract.Events
 import android.provider.CalendarContract.Instances
+import de.stretch.einkaufsliste.core.Planner
+import de.stretch.einkaufsliste.core.TakenEvent
 import java.io.IOException
 import java.time.LocalDate
 import java.util.TimeZone
+import kotlin.math.abs
 
 /** [local]: gehört zu keinem Konto und liegt nur auf diesem Gerät. */
 data class DeviceCalendar(val id: Long, val name: String, val account: String, val synced: Boolean = true, val local: Boolean = false)
@@ -19,10 +22,38 @@ data class DeviceCalendar(val id: Long, val name: String, val account: String, v
 /** [repeats]: ein Termin aus einer Serie; alle haben dieselbe [id]. */
 data class CalendarEvent(val id: Long, val begin: Long, val allDay: Boolean, val title: String, val description: String, val repeats: Boolean = false) {
     val key get() = "$id@$begin"
+    /** Höchstens ein paar Tage auseinander: Dieselbe Zutatenliste ist dann ein Einkauf, zum Beispiel fürs Einkaufen und für die Feier. */
+    fun isNear(time: Long) = abs(begin - time) < DAYS
 
     companion object {
+        /** Knapp eine Woche, denn jeden Freitag Pizza heißt auch: jeden Freitag einkaufen. */
+        private const val DAYS = 13 * 43_200_000L
         /** Der Teil des Schlüssels, der beim Verschieben gleich bleibt */
         fun id(key: String) = key.substringBefore('@')
+        fun begin(key: String) = key.substringAfter('@').toLongOrNull() ?: 0
+        fun isKey(text: String) = '@' in text && text.all { it.isDigit() || it == '@' || it == '-' }
+
+        /**
+         * Übernommene Termine, die nicht mehr unter ihrem Schlüssel im Kalender stehen: verschoben, neu angelegt oder nach einem Backup auf einem anderen Handy.
+         * Nennt zum alten Schlüssel den Termin, der jetzt dafür da ist. [window] ist der Zeitraum, aus dem [events] stammt.
+         */
+        fun moved(known: Collection<TakenEvent>, events: List<CalendarEvent>, window: LongRange): Map<String, CalendarEvent> {
+            val (keys, taken) = events.map { it.key }.toSet() to known.map { it.event }.toSet()
+            val free = events.filter { it.key !in taken }.toMutableList()
+            val moved = HashMap<String, CalendarEvent>()
+            for (old in known) {
+                if (old.event in keys) continue
+                val begin = begin(old.event)
+                fun isSame(e: CalendarEvent) = old.title != null &&
+                    (Planner.isSame(Planner.cleanTitle(old.title!!), Planner.cleanTitle(e.title)) || old.text.isNotBlank() && old.text == e.description)
+                // Auf einem anderen Handy gehört dieselbe Nummer zu irgendeinem Termin, deshalb muss noch etwas passen.
+                val new = free.firstOrNull { !it.repeats && it.id.toString() == id(old.event) && (old.title == null || it.begin == begin || isSame(it)) }
+                    // Fehlt er, obwohl er im Zeitraum läge, ist er gelöscht. Dasselbe Gericht ein paar Tage davor oder danach ist der neue Termin dafür.
+                    ?: if (begin in window) free.filter { it.isNear(begin) && isSame(it) }.minByOrNull { abs(it.begin - begin) } else null
+                if (new != null) { free -= new; moved[old.event] = new }
+            }
+            return moved
+        }
     }
 }
 

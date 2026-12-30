@@ -11,9 +11,9 @@ Kategorie: Salat · Zeit: 25 Minuten
 - 100 g Feta
 - ½ Zitrone
 - 3 EL Olivenöl
-- Oregano
-- Salz
-- Pfeffer
+- 1 Prise Oregano
+- 1 Prise Salz
+- 1 Prise Pfeffer
 
 ## Zubereitung
 

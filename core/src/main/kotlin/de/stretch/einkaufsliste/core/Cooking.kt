@@ -26,13 +26,14 @@ object Cooking {
         Timer(label, seconds)
     }.distinct().toList()
 
-    /** Zutaten, die ein Schritt nennt ("Spinat" trifft "Blattspinat"). */
+    /** Zutaten, die ein Schritt nennt ("Spinat" trifft "Blattspinat"). "Kleine Klumpen" meint nicht "3 kleine Dosen Tomatenmark". */
     fun mentioned(step: String, ingredients: List<Ingredient>): List<Ingredient> {
-        val words = Planner.tokens(step)
-        return ingredients.filter { i ->
-            Planner.tokens(i.name).any { t ->
-                words.any { w -> w == t || (t.length >= 4 && w.startsWith(t)) || (w.length >= 4 && t.startsWith(w)) || (w.length >= 5 && t.endsWith(w)) }
-            }
-        }
+        val names = ingredients.map { Planner.tokens(ShoppingList.bare(it.name)) }
+        fun find(fits: (String) -> Boolean) = names.indices.filter { names[it].any(fits) }
+        // Heißt eine Zutat genau so, ist die ähnliche nicht gemeint: "Tomaten" und "Tomatenmark"
+        val found = Planner.tokens(step).flatMap { w ->
+            find { Planner.same(w, it) }.ifEmpty { find { t -> (t.length >= 4 && w.startsWith(t)) || (w.length >= 4 && t.startsWith(w)) || (w.length >= 5 && t.endsWith(w)) } }
+        }.toSet()
+        return ingredients.filterIndexed { i, _ -> i in found }
     }
 }

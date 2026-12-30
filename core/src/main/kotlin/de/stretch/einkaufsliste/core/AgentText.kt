@@ -97,8 +97,9 @@ object AgentText {
         }
     }
 
-    /** Ein Eintrag für mehrere Gerichte, von denen eines gewählt wird. */
-    fun either(recipes: List<Recipe>): Recipe = recipes.singleOrNull() ?: recipes[0].copy(title = recipes.joinToString(" oder ") { it.title }, text = "", variants = recipes)
+    /** Ein Eintrag für mehrere Gerichte, von denen eines gewählt wird. Gibt es eines davon in mehreren Fassungen, steht jede zur Wahl. */
+    fun either(recipes: List<Recipe>): Recipe = recipes.singleOrNull() ?: recipes.flatMap { r -> r.variants.indices.map { i -> Choice(r, i).run { current.copy(title = title) } }.ifEmpty { listOf(r) } }
+        .let { all -> all[0].copy(title = recipes.joinToString(" oder ") { it.title }, text = "", variants = all) }
 
     /** Wie [parse], erkennt aber auch ein einzelnes Rezept ohne benannte Listen. */
     fun read(text: String): List<FoundRecipe> = parse(text).ifEmpty {
