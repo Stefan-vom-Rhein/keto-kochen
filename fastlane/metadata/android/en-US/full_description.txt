@@ -1,0 +1,22 @@
+Keto Kochen turns recipes into a shopping list and guides you through cooking step by step. It comes with 32 recipes, 25 of them keto, and you can add your own. The app and its recipes are in German.
+
+<b>Recipes</b>
+• Reads your recipe folder: text, Markdown, HTML, Word, OpenDocument and PDF
+• Imports new recipes from a photo, screenshot, file or link. Text recognition runs on the phone and also reads clear handwriting
+• Asks when there is a choice: pizza or focaccia, parmesan or mountain cheese
+• Sorts by keto, vegan and everything else, with search and favourites
+
+<b>Shopping list</b>
+• Fills up from a recipe or from the dishes in your calendar
+• Scales amounts to your number of servings and adds up equal ingredients
+• Groups by dish and cooking day or by supermarket aisle
+• Sets aside what you probably have at home, such as salt, oil and spices
+
+<b>Cooking</b>
+• Shows one step per page with the matching amounts
+• Turns times into timers and keeps the screen on
+
+<b>Your data</b>
+• No account, no ads, no statistics
+• Backup and restore for recipes, settings, shopping list and favourites
+• Free software under the GPL, the source code is public

@@ -1,0 +1,136 @@
+package de.stretch.einkaufsliste
+
+import android.content.ContentProvider
+import android.content.ContentValues
+import android.content.res.AssetFileDescriptor
+import android.database.Cursor
+import android.database.MatrixCursor
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.net.Uri
+import android.os.Bundle
+import android.os.ParcelFileDescriptor
+import android.provider.DocumentsContract
+import androidx.compose.ui.test.junit4.AndroidComposeTestRule
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.PDPage
+import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
+import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
+import org.junit.Assert.assertTrue
+import org.robolectric.Robolectric
+import org.robolectric.shadows.ShadowDialog
+import org.robolectric.shadows.ShadowLooper
+import java.io.File
+import java.io.FileNotFoundException
+
+abstract class ReadProvider : ContentProvider() {
+    override fun onCreate() = true
+    override fun getType(uri: Uri): String? = null
+    override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+    override fun delete(uri: Uri, s: String?, a: Array<out String>?) = 0
+    override fun update(uri: Uri, v: ContentValues?, s: String?, a: Array<out String>?) = 0
+}
+
+class FakeCalendar : ReadProvider() {
+    override fun query(uri: Uri, columns: Array<out String>?, s: String?, a: Array<out String>?, o: String?): Cursor {
+        val cursor = MatrixCursor(columns)
+        if ("instances" in uri.path!!) {
+            val noon = System.currentTimeMillis() / 86_400_000 * 86_400_000 + 86_400_000 + 43_200_000
+            val wanted = s!!.substringAfterLast(" ").toLong()
+            fun row(id: Long, begin: Long, title: String, text: String, calendar: Long = 7) = if (calendar != wanted) Unit else cursor.addRow(arrayOf<Any?>(id, moved[id] ?: begin, 0, title, text, if (id in series) "FREQ=WEEKLY" else null, null))
+            if (preparation) row(11L, noon + 5, "Grill-Salate vorbereiten: Tofu auftauen, einkaufen", "Zutaten:\n- 400 g Tofu\n- 2 Gurken\n\nRezept: Curry")
+            if (overdue) row(10L, noon - 2 * 86_400_000L, "Kürbissuppe", "Zutaten:\n- 1 Hokkaido\n- 200 ml Kokosmilch")
+            row(1L, noon, "Abendessen: Lasagne für 2 Personen", "")
+            row(2L, noon + 1, "Curry", "Zutaten:\n- 1 Zwiebel\n- 400 ml Kokosmilch")
+            row(3L, noon + 2, "Zahnarzt", "")
+            row(4L, noon + 3, "Gulasch", "")
+            row(6L, noon + 40 * 86_400_000L, "Spätzle Spinat", "500 g Spätzle\n200 g Spinat")
+            row(8L, noon, "Chili", "1 Dose Mais\n400 g Hackfleisch", 9)
+            row(5L, noon + 4, "Curry mit Freunden", "Reis kochen!\n\nZutaten:\n- 1 Zwiebel\n- 400 ml Kokosmilch")
+        } else { cursor.addRow(arrayOf<Any>(7L, "Essen", "ich", 1, "com.google")); cursor.addRow(arrayOf<Any>(9L, "einkaufsliste", "ich", 0, "com.google")) }
+        return cursor
+    }
+
+    companion object {
+        /** Termin → neue Zeit, als hätte ihn jemand verschoben */
+        var moved = emptyMap<Long, Long>()
+        /** Termine, die sich wiederholen */
+        var series = emptySet<Long>()
+        /** Dazu eine Suppe von gestern */
+        var overdue = false
+        /** Dazu eine Aufgabe, deren Beschreibung wie ein Rezept aussieht */
+        var preparation = false
+        fun reset() { moved = emptyMap(); series = emptySet(); overdue = false; preparation = false }
+    }
+}
+
+class FakeFolder : ReadProvider() {
+    override fun query(uri: Uri, columns: Array<out String>?, s: String?, a: Array<out String>?, o: String?) = MatrixCursor(columns).apply {
+        val folder = DocumentsContract.getDocumentId(uri).let { if (it == "wurzel") root else File(root, it) }
+        folder.listFiles()!!.forEach { addRow(arrayOf<Any>(it.relativeTo(root).path, it.name, if (it.isDirectory) DocumentsContract.Document.MIME_TYPE_DIR else "x/y", it.lastModified())) }
+    }
+    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor =
+        ParcelFileDescriptor.open(File(root, DocumentsContract.getDocumentId(uri)), ParcelFileDescriptor.parseMode(mode))
+
+    override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
+        if (method != "android:createDocument") return null
+        val name = extras!!.getString("_display_name")!!
+        File(root, name).createNewFile()
+        return Bundle().apply { putParcelable("uri", DocumentsContract.buildDocumentUriUsingTree(DocumentsContract.buildTreeDocumentUri("test.ordner", "wurzel"), name)) }
+    }
+
+    companion object { lateinit var root: File }
+}
+
+/** Wie Drive: eine normale Datei und ein Google-Dokument, das es nur als PDF-Ausgabe gibt. */
+class FakeDrive : ReadProvider() {
+    private fun isDoc(uri: Uri) = uri.lastPathSegment == "doc"
+    override fun query(uri: Uri, columns: Array<out String>?, s: String?, a: Array<out String>?, o: String?) = (columns ?: arrayOf("_display_name", "last_modified")).let { c ->
+        MatrixCursor(c).apply { addRow(c.map { when (it) { "_display_name" -> if (isDoc(uri)) "Schinkenbrot" else "Curry.md"; "last_modified" -> 1L; else -> getType(uri) } }) }
+    }
+    override fun getType(uri: Uri) = if (isDoc(uri)) "application/vnd.google-apps.document" else "text/markdown"
+    override fun getStreamTypes(uri: Uri, filter: String) = if (isDoc(uri)) arrayOf("application/pdf") else null
+    override fun openTypedAssetFile(uri: Uri, type: String, opts: Bundle?) =
+        AssetFileDescriptor(if (isDoc(uri) && type == "application/pdf") open("doc.pdf") else openFile(uri, "r"), 0, AssetFileDescriptor.UNKNOWN_LENGTH)
+    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor =
+        if (isDoc(uri)) throw FileNotFoundException("virtuell") else ParcelFileDescriptor.open(File(root, "Curry.md"), ParcelFileDescriptor.parseMode(mode))
+    private fun open(name: String) = ParcelFileDescriptor.open(File(root, name), ParcelFileDescriptor.MODE_READ_ONLY)
+
+    companion object { lateinit var root: File }
+}
+
+fun waitUntil(condition: () -> Boolean) {
+    val end = System.currentTimeMillis() + 15_000
+    while (!condition() && System.currentTimeMillis() < end) { ShadowLooper.idleMainLooper(); Thread.sleep(20) }
+    assertTrue("Zeitüberschreitung", condition())
+}
+
+fun writePdf(file: File, vararg lines: String) = PDDocument().use { pdf ->
+    val page = PDPage().also { pdf.addPage(it) }
+    PDPageContentStream(pdf, page).use {
+        it.beginText(); it.setFont(PDType1Font.HELVETICA, 12f); it.newLineAtOffset(50f, 700f); it.setLeading(16f)
+        for (line in lines) { it.showText(line); it.newLine() }
+        it.endText()
+    }
+    pdf.save(file)
+}
+
+/** Ersatz für die Ordnerauswahl; [files] liegen schon darin. */
+fun fakeFolder(dir: File, vararg files: Pair<String, String>): Uri {
+    FakeFolder.root = dir.apply { deleteRecursively(); mkdirs() }
+    files.forEach { (name, text) -> File(dir, name).writeText(text) }
+    Robolectric.setupContentProvider(FakeFolder::class.java, "test.ordner")
+    return DocumentsContract.buildTreeDocumentUri("test.ordner", "wurzel")
+}
+
+/** Bild der Oberfläche unter build/screenshots, zum Ansehen. Von einem offenen Fenster ist nur dieses drauf. */
+fun AndroidComposeTestRule<*, MainActivity>.shot(name: String) {
+    val file = File("build/screenshots/$name.png").apply { parentFile!!.mkdirs() }
+    waitForIdle()
+    runOnUiThread {
+        val view = (ShadowDialog.getLatestDialog()?.takeIf { it.isShowing }?.window ?: activity.window).decorView
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        view.draw(Canvas(bitmap))
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+}

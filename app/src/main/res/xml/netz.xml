@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Server zu Hause haben oft kein https oder ein Zertifikat, das der Nutzer selbst auf dem Handy eingerichtet hat. Dass es unverschlüsselt nur dorthin geht, prüft die Verbindung selbst (Net). -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

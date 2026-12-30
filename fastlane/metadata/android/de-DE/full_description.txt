@@ -1,0 +1,22 @@
+Keto Kochen macht aus Rezepten eine Einkaufsliste und führt dich Schritt für Schritt durchs Kochen. 32 Rezepte sind schon dabei, 25 davon keto. Deine eigenen kommen dazu.
+
+<b>Rezepte</b>
+• Liest deinen Rezeptordner: Text, Markdown, HTML, Word, OpenDocument und PDF
+• Übernimmt neue Rezepte aus Foto, Screenshot, Datei oder Link. Die Texterkennung läuft auf dem Handy und liest auch deutliche Handschrift
+• Fragt nach, wenn es eine Wahl gibt: Pizza oder Focaccia, Parmesan oder Bergkäse
+• Sortiert nach Keto, Vegan und allem anderen, mit Suche und Favoriten
+
+<b>Einkaufsliste</b>
+• Füllt sich aus einem Rezept oder aus den Gerichten in deinem Kalender
+• Rechnet Mengen auf deine Personenzahl um und zählt gleiche Zutaten zusammen
+• Ordnet nach Gericht und Kochtag oder nach Supermarktregal
+• Trennt ab, was du bestimmt zu Hause hast, etwa Salz, Öl und Gewürze
+
+<b>Kochen</b>
+• Zeigt einen Schritt pro Seite mit den passenden Mengen
+• Macht aus Zeitangaben einen Timer und lässt den Bildschirm an
+
+<b>Deine Daten</b>
+• Kein Konto, keine Werbung, keine Statistik
+• Backup und Wiederherstellung für Rezepte, Einstellungen, Einkaufsliste und Favoriten
+• Freie Software unter der GPL, der Quelltext ist öffentlich

@@ -1,0 +1,11 @@
+<!-- Halbe Avocado -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group android:pivotX="54" android:pivotY="54" android:rotation="18">
+        <path android:fillColor="#3C7A3A" android:pathData="M54,23 C47.5,23 44.5,28 42.5,35 C40.5,42.5 33,48.5 33,62 C33,74.5 42,84 54,84 C66,84 75,74.5 75,62 C75,48.5 67.5,42.5 65.5,35 C63.5,28 60.5,23 54,23 Z" />
+        <path android:fillColor="#BCD35F" android:pathData="M54,28 C50,28 48.2,32 46.6,37.5 C44.4,45 37.5,50.5 37.5,62 C37.5,72 44.8,79.5 54,79.5 C63.2,79.5 70.5,72 70.5,62 C70.5,50.5 63.6,45 61.4,37.5 C59.8,32 58,28 54,28 Z" />
+        <path android:fillColor="#EDF2B4" android:pathData="M54,35 C52.3,35 51.3,37.5 50.3,40.5 C48.2,46.5 42,52.5 42,62 C42,69.5 47.2,75 54,75 C60.8,75 66,69.5 66,62 C66,52.5 59.8,46.5 57.7,40.5 C56.7,37.5 55.7,35 54,35 Z" />
+        <path android:fillColor="#8A552B" android:pathData="M54,53 a9.5,9.5 0 1,0 0,19 a9.5,9.5 0 1,0 0,-19 Z" />
+        <path android:fillColor="#C08B57" android:pathData="M50.6,56.6 a2.6,2.6 0 1,0 0,5.2 a2.6,2.6 0 1,0 0,-5.2 Z" />
+    </group>
+</vector>

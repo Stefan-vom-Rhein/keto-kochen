@@ -1,0 +1,191 @@
+# Keto Kochen
+
+Rezepte, Einkaufsliste und Kochmodus für Android ab Version 8. Die Liste füllt sich aus dem Essensplan im Kalender und aus deinen Rezepten.
+32 Rezepte sind schon dabei, 25 davon keto. Ohne Konto, ohne Werbung und ohne Bibliotheken von Google-Diensten.
+
+*Keto Kochen is a free Android app (8+) with recipes, a shopping list and a step-by-step cooking mode. The app and its recipes are in German.*
+
+Bei F-Droid ist die App noch nicht eingereicht, fertige APKs gibt es hier noch nicht.
+
+## Einrichten
+
+1. **Kalender** erlauben. Die App liest genau einen Kalender. Heißt er „Einkaufsliste“, wählt sie ihn von selbst, sonst wählst du ihn unter **Einstellungen**. Er muss auf dem Handy synchronisiert sein.
+2. **Einstellungen › Ordner** wählen: `txt`, `md`, `html`, `json`, `doc`, `docx`, `odt` oder `pdf`, auch in Unterordnern. „Alte Versionen“ und „Papierkorb“ überspringt die App.
+3. Optional mailbox.org, Nextcloud, einen eigenen Server oder Picnic verbinden. Die Anbindung an Monsieur Cuisine folgt als Beta.
+
+Nichts davon ist Pflicht: Mit den mitgelieferten Rezepten geht es sofort los.
+
+## Kalendereinträge
+
+Die App ordnet Termine so zu:
+
+1. Zutaten in der Beschreibung (`Zutaten:` und darunter eine Zutat pro Zeile)
+2. Zeile `Rezept: Name` in der Beschreibung, sonst der Titel, verglichen mit allen Rezeptnamen
+
+Der Reiter **Kalender** zeigt nur Termine mit Zutaten, die noch nicht übernommen sind; die übrigen lassen sich einblenden. Die App schaut
+90 Tage voraus. „Aktualisieren“ bittet Android, den Kalender neu abzugleichen. Fehlt ein Termin, zuerst in der Kalender-App nachsehen, ob er dort steht.
+
+„für 4 Personen“ im Titel rechnet die Mengen um. Gleiche Zutaten mit gleicher Einheit werden addiert.
+Schon übernommene Termine sind beim nächsten Mal abgewählt.
+
+Eintragen kann die App selbst, siehe [Woche planen](#woche-planen), oder ein Agent, siehe [Eigenen Agenten einbinden](#eigenen-agenten-einbinden).
+
+Steht dieselbe Zutatenliste in mehreren Terminen (Einkauf und Feier), zählt nur der erste.
+
+Vorbereitungen wie „Salate vorbereiten“ oder „Tofu auftauen“ gelten nicht als Gericht, ihre Beschreibung liest die App nicht. Ist doch ein Gericht gemeint, tippst du den Termin an und ordnest ein Rezept zu.
+
+Die Liste lässt sich **nach Gericht** oder **nach Regal** (Supermarktbereich) ordnen. Nach Gericht steht oben, was als Nächstes gekocht
+wird, mit dem Tag dahinter. Zutaten, die mehrere Gerichte brauchen, stehen mit der Gesamtmenge unter „Für mehrere Gerichte“.
+
+Oben wählst du den Zeitraum: 3, 7, 30 oder 90 Tage. Was später fällig ist, bleibt ausgeblendet, Überfälliges bleibt stehen.
+
+## Woche planen
+
+Im Reiter **Kalender** schlägt dir „Woche planen“ Gerichte aus deinen Rezepten vor, ohne Konto und ohne KI. Den Knopf gibt es, solange unter
+**Einstellungen › Koch-Agent** „Die App selbst“ gewählt ist. Schreib, was du möchtest, oder tippe Zeitraum, Personen und Ernährung an:
+
+| Wunsch | Zum Beispiel |
+|---|---|
+| Zeitraum | „7 Tage“, „nächste Woche“, „bis Sonntag“, „am Wochenende“ |
+| Für alle Tage | „keto für 2“, „unter 30 Minuten“, „nur Favoriten“, „ohne Pilze“ |
+| Bestimmter Tag | „Mittwoch Fisch“, „Freitag Lasagne für 6“, „Donnerstag auswärts“ |
+| Irgendein Tag | „einmal Suppe“, „zweimal vegetarisch“ |
+| Nachbessern | „tausche Freitag“, „Freitag lieber Fisch“, „verschiebe die Lasagne auf Samstag“, „streiche Sonntag“, „alles neu“ |
+| Einkauf ohne Gericht | „Samstag Drogerie: Klopapier, Katzenfutter“ |
+
+Nennst du ein Rezept beim Namen, kommt genau dieses. Sonst schlägt die App nur Hauptgerichte vor und keines doppelt. Was es in den letzten drei Wochen gab, kommt seltener dran, Favoriten öfter. Für „unter 30 Minuten“ muss im Rezept eine Zeit stehen.
+
+In den Kalender kommt erst etwas, wenn du es bestätigst. Was dort schon steht, bleibt. Ändern und löschen kann die App nur, was sie selbst eingetragen und seither niemand bearbeitet hat.
+
+Ob ein Gericht vegetarisch ist oder ohne Pilze auskommt, erkennt die App nur an den Namen der Zutaten. Bei Allergien verlass dich nicht darauf.
+
+## Eigenen Agenten einbinden
+
+Unter **Einstellungen › Koch-Agent** wählst du, wer Gerichte in den Kalender einträgt. Es ist immer genau einer, sonst stünde alles doppelt da.
+Bei „Ein anderer Agent“ hakst du an, wohin er neue Rezepte legt, und gibst ihm die Anleitung `agent.md`: teilen, kopieren oder als Datei speichern.
+Kalender und Orte hat die App darin schon eingetragen, Zugangsdaten nie. Änderst du die Einstellung, gib ihm die Anleitung neu.
+
+- **Kalender:** Der Agent braucht Schreibrecht für den Kalender, den die App liest. Der Kalender muss auf dem Handy synchronisiert sein.
+- **Cloud:** Jede verbundene Cloud lässt sich anhaken, voreingestellt sind alle. Den Zugang gibst du dem Agenten gesondert, am besten mit einem eigenen App-Passwort.
+- **Ordner auf dem Handy:** für Agenten, die auf dem Handy laufen oder den Ordner abgleichen. Unter GrapheneOS gibst du ihnen mit
+  [Storage Scopes](https://grapheneos.org/usage#storage-scopes) genau diesen Ordner frei.
+- **Text über „Teilen“:** geht immer. Der Agent schreibt das Rezept in den Chat, du teilst den Text mit der App.
+
+Die Vorlage der Anleitung: [agent.md](app/src/main/assets/agent.md)
+
+## Alternativen
+
+- **Zutaten mit „oder“:** Bei `50 g Parmesan oder Bergkäse` fragt die App vor dem Übernehmen, was du nimmst. In der Zubereitung bleibt „oder“ einfach Text.
+- **Mehrere Fassungen in einer Datei:** Überschriften wie `## Variante: Pizza` mit eigener Zutatenliste ergeben eine Auswahl. Gemischt wird nie.
+
+Die letzte Wahl merkt sich die App.
+
+## Kochen
+
+Der Reiter **Kochen** zeigt die geplanten Gerichte und alle Rezepte. Im Kochmodus kommen erst die Zutaten zum Abhaken, dann ein
+Schritt pro Seite mit den passenden Mengen. Zeitangaben wie „25 Minuten“ werden zu einem Timer in der Uhr-App, der Bildschirm
+bleibt an. Die Schritte erkennt die App auch ohne Überschrift „Zubereitung“.
+
+## Einkaufen oder schon zu Hause
+
+Salz, Öl, Zucker, Gewürze und alles mit „schon da“ landen nicht zwischen den Einkäufen, sondern unten auf der Liste unter
+**Bestimmt zu Hause**. Antippen setzt einen Posten auf die Einkaufsliste, **Alles da** blendet den Rest aus. Umgekehrt geht es
+über das Menü eines Eintrags. Arbeitsschritte und Notizen zwischen den Zutaten werden übersprungen.
+
+## Rezepte
+
+Rezepte aus allen Quellen stehen in einer Liste: erst Keto, dann Vegan, dann alles andere, jeweils alphabetisch. Maßgeblich sind der Name
+oder eine Zeile `Kategorie: Keto`. Der Einkaufswagen neben einem Rezept setzt die Zutaten auf die Liste.
+
+Das Herz macht ein Rezept zum **Favoriten**. Liegt es noch nicht als MD-Datei vor, legt die App im Rezeptordner oder in der Bibliothek
+eine ordentlich gegliederte an.
+
+Die **Bibliothek** ist der Speicher der App. In „Keto Kochen“ liegen dort von Anfang an 32 Rezepte. Änderst du eins davon, ersetzt deine
+Fassung das Original, und nach dem Löschen deiner Fassung ist es wieder da. Was du nicht brauchst, blendest du über das Menü des Rezepts aus.
+
+### Neue Rezepte
+
+**+** im Reiter Rezepte oder „Teilen“ aus einer anderen App:
+
+- **Foto** aus dem Kochbuch oder von eigener Handschrift
+- **Screenshot** oder Bild, auch durchgescrollte und mehrere auf einmal
+- **Datei**: PDF (auch eingescannt), Word, Excel, PowerPoint, OpenDocument, RTF, E-Book, E-Mail, Archiv oder der Export eines Kochbuch-Programms
+- **Ordner** mit vielen Dateien auf einmal
+- **Link** zu einer Rezeptseite oder kopierter Text
+- selbst schreiben
+
+Den Text erkennt die App auf dem Handy, ohne Internet. Du prüfst ihn kurz, schlecht lesbare Zeilen nennt sie dir. Danach landet das Rezept als
+MD-Datei im Ordner, in der Cloud oder in beiden. Woher die Modelle stammen, steht in [ocr/README.md](ocr/README.md).
+
+### Texte von einem Agenten
+
+Ein geteilter Text darf mehrere Gerichte enthalten:
+
+- `Zutatenliste Nudelsalat (4 Personen):` beginnt ein Rezept
+- `Dressing Nudelsalat:` und ähnliche Abschnitte gehören zum genannten Gericht
+- `Einkaufsliste extra:` kommt nur auf die Einkaufsliste
+- „schon da“, „vorhanden“ oder „optional“ bei einer Zutat: Sie steht nur unter „Bestimmt zu Hause“
+
+Beispiel: [agent.txt](core/src/test/resources/agent.txt)
+
+### Dateien aus einer Cloud-App
+
+Unter **Einstellungen › Ordner** auf „Dateien hineinkopieren“ tippen, im Menü der Dateiauswahl zum Beispiel Google Drive öffnen und die Rezepte
+markieren. Die App kopiert sie in den Rezeptordner, Google-Dokumente als PDF. Beim nächsten Mal kommen nur neue und geänderte Dateien dazu.
+
+## Backup
+
+**Einstellungen › Backup erstellen** sichert in eine ZIP-Datei, **Wiederherstellen** liest sie zurück. Beide Male hakst du ab, worum es geht:
+eigene Rezepte, Einstellungen, Einkaufsliste, Favoriten. Deinstallieren löscht alles, was nur in der App liegt.
+
+## mailbox.org, Nextcloud und eigener Server
+
+Unter **Einstellungen › Cloud** verbindest du mailbox.org, Nextcloud oder einen anderen Server mit WebDAV. Danach wählst du den Ordner mit deinen Rezepten.
+
+- **mailbox.org:** Haupt-E-Mail-Adresse und ein Anwendungspasswort der Art „WebDAV-Client“
+- **Nextcloud:** Adresse eingeben und im Browser zustimmen. Dein Passwort sieht die App nicht.
+- **Eigener Server:** Adresse, Benutzername und Passwort, am besten ein App-Passwort
+
+Mehrere Clouds dürfen gleichzeitig verbunden sein. Mit „Abgleichen“ bleiben sie auf demselben Stand wie der Rezeptordner. Beim ersten Mal zeigt
+die App alle Dateien vorher an, danach gleicht sie bei jedem Start ab.
+
+- Neue Dateien werden in beide Richtungen kopiert, Änderungen auf einer Seite übernommen.
+- Gleiche Namen gelten als dasselbe Rezept (`Feta_Spinat_Muffins.pdf` = „Feta Spinat Muffins“).
+- Gelöscht wird nie. Was auf einer Seite gelöscht wurde, kommt dort nicht zurück.
+- Haben sich beide Seiten geändert, bleiben beide Fassungen, und die App meldet es.
+- Kopiert werden nur Rezepte, also Dateien mit Zutaten. Dateien mit „Einkaufsliste“, „Anleitung“, „Übergabe“, „Readme“, „Agent“
+  oder „Muse“ im Namen gelten als Notizen. „Andere Dateien anzeigen“ blendet sie ein, über das Menü eines Rezepts lässt sich jede Datei ausblenden.
+- Liegt ein Rezept als Dokument und als PDF vor, zeigt die App nur die neuere Datei.
+
+## Picnic
+
+Anmeldung mit dem Picnic-Konto (DE, NL, FR), bei Bedarf mit SMS-Code. Angezeigt werden gespeicherte Rezepte, die Suche geht
+über alle. Die App liest nur und verändert nie den Warenkorb.
+
+Picnic hat keine offizielle Schnittstelle. Die Endpunkte stammen aus [picnic-api](https://github.com/MRVDH/picnic-api) (MIT)
+und können sich jederzeit ändern.
+
+## Datenschutz
+
+Die App sammelt nichts. Was wohin geht, wenn du etwas verbindest, steht in der [Datenschutzerklärung](app/src/main/assets/datenschutz.md) und in der App unter **Einstellungen › Datenschutz**.
+
+## Bauen
+
+Nötig sind JDK 17 oder 21 und das Android SDK 36.
+
+```bash
+./gradlew :core:test :app:testKetoDebugUnitTest   # Tests
+./gradlew :app:assembleKetoRelease                # APK in app/build/outputs/apk/keto/release/
+```
+
+Das APK ist unsigniert. Zum Signieren gehört in diesen Ordner eine Datei `keystore.properties` mit `storeFile`, `storePassword`, `keyAlias` und `keyPassword`.
+Sie und der Schlüssel stehen in `.gitignore`.
+
+- `core/`: Parser, Zuordnung, Liste, Server- und Picnic-Client (reines Kotlin)
+- `app/`: Oberfläche, Kalender, Ordnerzugriff, Texterkennung, dazu die Rezepte in `app/src/main/assets/rezepte`
+
+Der Code kennt auch Google Drive. In dieser App ist es abgeschaltet, weil die Anmeldung eine unfreie Bibliothek von Google bräuchte.
+
+## Lizenz
+
+[GPL-3.0-or-later](LICENSE), auch für die mitgelieferten Rezepte. Verwendete Bibliotheken und Modelle: [lizenzen.txt](app/src/main/assets/lizenzen.txt)
