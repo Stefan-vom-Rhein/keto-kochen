@@ -22,7 +22,7 @@ Rezepte, Wochenplan, Einkaufsliste und Kochmodus für Android ab Version 8. Die 
 [Obtainium](https://github.com/ImranR98/Obtainium/releases) ist eine freie App, die neue Versionen direkt aus diesem Repository holt.
 
 1. Installiere Obtainium.
-2. Tippe auf „App hinzufügen“, trag bei „Quell-URL der App“ `https://github.com/Stefan-vom-Rhein/keto-kochen` ein und tippe auf „Hinzufügen“.
+2. Tippe auf „Hinzufügen“, trag bei „Quell-URL der App“ `https://github.com/Stefan-vom-Rhein/keto-kochen` ein und tippe auf das Plus daneben.
 3. Tippe auf „Installieren“. Neue Versionen meldet Obtainium danach von selbst.
 
 ### Echtheit prüfen
