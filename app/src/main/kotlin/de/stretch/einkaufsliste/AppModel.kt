@@ -37,6 +37,7 @@ import de.stretch.einkaufsliste.core.HttpException
 import de.stretch.einkaufsliste.core.Ingredient
 import de.stretch.einkaufsliste.core.IngredientParser
 import de.stretch.einkaufsliste.core.Login
+import de.stretch.einkaufsliste.core.LoginRefused
 import de.stretch.einkaufsliste.core.MealPlan
 import de.stretch.einkaufsliste.core.Net
 import de.stretch.einkaufsliste.core.Nextcloud
@@ -110,10 +111,13 @@ data class RecipeRef(val source: Source, val id: String, val title: String, val 
 data class Slot(val event: String, val day: Long, val servings: Int?)
 
 /** Ohne [ref] steht das Rezept nur in einem Termin und ist noch nirgends gespeichert. */
-data class OpenRecipe(val ref: RecipeRef?, val recipe: Recipe, val editable: Boolean, val slot: Slot? = null) {
+data class OpenRecipe(val ref: RecipeRef?, val recipe: Recipe, val editable: Boolean, val slot: Slot? = null, /** Stand der Datei in der Cloud beim Laden */ val file: CloudFile? = null) {
     /** Bleibt, auch wenn es zwischendurch zum Kochen geht oder das Handy gedreht wird. */
     var choice by mutableStateOf(Choice(recipe))
 }
+
+/** Das Rezept liegt inzwischen anders da als beim Laden. Ohne Bestätigung speichert die App [text] nicht; [now]: Stand in der Cloud, null, wenn es dort fehlt. */
+class Overwriting(val open: OpenRecipe, val text: String, val question: String, val button: String, val now: CloudFile?)
 
 /** [servings] null: so viele, wie im Rezept stehen */
 data class CookingSession(val choice: Choice, val servings: Int?) {
@@ -197,11 +201,12 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
     private suspend fun <T> io(block: suspend () -> T): T = withContext(Dispatchers.IO) { block() }
 
     private fun describe(e: Exception): String = when (e) {
+        is LoginRefused -> "Der Server hat die Anmeldung gerade abgelehnt. Deine Zugangsdaten bleiben gespeichert, die App versucht es später wieder. Kommt das öfter, prüf dort dein Passwort."
         is HttpException -> when (e.status) {
             401 -> "Anmeldung abgelaufen oder falsch. Bitte neu verbinden."
             403 -> "Zugriff verweigert (403). Sind Drive- und Docs-API im Google-Cloud-Projekt aktiviert?".takeIf { "google" in e.body } ?: "Zugriff verweigert (403)."
             404 -> "Nicht gefunden (404)."
-            412 -> "Die Datei wurde dort inzwischen geändert. Bitte aktualisieren."
+            412 -> "Die Datei wurde dort inzwischen geändert, nichts überschrieben. Bitte aktualisieren."
             423 -> "Die Datei ist dort gerade gesperrt. Versuch es später noch einmal."
             507 -> "Dort ist kein Speicherplatz mehr frei."
             else -> "Serverfehler ${e.status}."
@@ -532,7 +537,7 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
 
     private suspend fun fetch(ref: RecipeRef): OpenRecipe = when {
         ref.source == Source.PICNIC -> OpenRecipe(ref, io { picnicClient().recipe(ref.id) }, false)
-        ref.source.isCloud -> OpenRecipe(ref, clouds.read(ref), clouds.file(ref).let { it.isDoc || it.isText })
+        ref.source.isCloud -> clouds.read(ref).let { (recipe, file) -> OpenRecipe(ref, recipe, file.isDoc || file.isText, file = file) }
         else -> file(ref)?.let { OpenRecipe(ref, it.recipe, (it as? LocalRecipe)?.editable != false) } ?: throw IOException("Das Rezept ist nicht mehr da.")
     }
 
@@ -644,7 +649,12 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
         show(open.copy(slot = slot?.takeIf { it.day >= today }), variant(open.recipe))
     }
 
-    fun saveRecipe(open: OpenRecipe, text: String) = work {
+    var overwriting by mutableStateOf<Overwriting?>(null); private set
+    fun keepOther() { overwriting = null }
+
+    /** [confirmed]: Der Nutzer hat die Warnung gesehen. Überschrieben wird nur, was er dabei gesehen hat; ändert es sich noch einmal, fragt die App noch einmal. */
+    fun saveRecipe(open: OpenRecipe, text: String, confirmed: Overwriting? = null) = work {
+        overwriting = null
         val ref = open.ref ?: return@work
         val id = ref.id
         when (ref.source) {
@@ -655,16 +665,48 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
                 updateLibrary(library + own)
                 if (own.file.titleKey != Sync.key(ref.title)) setHidden(ref, true)
             }
-            Source.LOCAL -> io { local.write(Uri.parse(id), text.toByteArray()) }
+            Source.LOCAL -> {
+                if (confirmed == null) changedHere(open, text)?.let { overwriting = it; return@work }
+                io { local.write(Uri.parse(id), text.toByteArray()) }
+            }
             else -> {
-                val file = clouds.file(ref)
-                clouds.open(ref.source) { c -> if (c is GoogleDocs && file.isDoc) c.write(id, text) else c.uploadTo(file, LocalRecipes.mime(file.name.substringAfterLast('.').lowercase()), text.toByteArray()) }
+                val loaded = open.file ?: clouds.file(ref)
+                val mime = LocalRecipes.mime(loaded.name.substringAfterLast('.').lowercase())
+                val lost = clouds.open(ref.source) { c ->
+                    val now = c.current(loaded)
+                    if (now == null && confirmed != null && confirmed.now == null) c.uploadNew(loaded.name + if (loaded.isDoc) ".md" else "", if (loaded.isDoc) LocalRecipes.mime("md") else mime, text.toByteArray(), clouds[ref.source]?.folder.orEmpty())
+                    else {
+                        val base = confirmed?.now ?: loaded
+                        if (!base.isSame(now)) return@open Overwriting(open, text, changed(ref.title, place(ref.source), now == null), if (now == null) "Neu anlegen" else "Überschreiben", now)
+                        if (c is GoogleDocs && loaded.isDoc) c.writeTo(base, text) else c.uploadTo(base, mime, text.toByteArray())
+                    }
+                    null
+                }
+                if (lost != null) { overwriting = lost; return@work }
             }
         }
         forget(id)
         opened = null
         messages += "Gespeichert."
         reload(setOf(ref.source))
+    }
+
+    private fun changed(title: String, place: String, gone: Boolean) =
+        if (gone) "„$title“ gibt es bei $place nicht mehr, seit du es hier geöffnet hast. Soll es dort neu angelegt werden?"
+        else "„$title“ wurde bei $place geändert, seit du es hier geöffnet hast. Wenn du überschreibst, geht diese Änderung verloren."
+
+    /** Der Abgleich kann die Datei im Ordner ersetzt haben, während sie offen war. Und liegt in einer Cloud eine andere Fassung, ersetzt der nächste Abgleich sie durch die gespeicherte. */
+    private suspend fun changedHere(open: OpenRecipe, text: String): Overwriting? {
+        val ref = open.ref!!
+        val file = localRecipes.firstOrNull { it.uri.toString() == ref.id }?.fileName ?: return null
+        fun differs(other: Recipe) = other.text.trim() != open.recipe.text.trim()
+        val now = io { local.parse(file, local.bytes(Uri.parse(ref.id))) }
+        if (differs(now)) return Overwriting(open, text, "„${ref.title}“ wurde im Rezeptordner geändert, seit du es hier geöffnet hast. Wenn du überschreibst, geht diese Änderung verloren.", "Überschreiben", null)
+        val other = syncing.sorted().filter { s ->
+            clouds.recipes(s).values.filter { it.key == Sync.key(file) }.maxByOrNull { it.modified }?.let { it.fileName.substringAfterLast('.').equals(file.substringAfterLast('.'), true) && differs(it.recipe) } == true
+        }
+        return if (other.isEmpty()) null else Overwriting(open, text,
+            "Bei ${other.joinToString(" und ") { place(it) }} liegt eine andere Fassung von „${ref.title}“. Wenn du überschreibst, ersetzt der Abgleich sie durch deine.", "Überschreiben", null)
     }
 
     /** Ohne Überschrift behält ein Rezept der Bibliothek seinen Namen. */

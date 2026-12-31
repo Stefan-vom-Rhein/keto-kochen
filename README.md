@@ -1,5 +1,9 @@
 # Keto Kochen
 
+**Webseite: [keto-kochen.pages.dev](https://keto-kochen.pages.dev/)**
+
+**Updates kommen über [Obtainium](#updates-mit-obtainium) am schnellsten.**
+
 Rezepte, Wochenplan, Einkaufsliste und Kochmodus für Android ab Version 8. Die Liste füllt sich aus dem Essensplan im Kalender und aus deinen Rezepten.
 32 Rezepte sind schon dabei, 25 davon keto. Ohne Konto, ohne Werbung und ohne Bibliotheken von Google-Diensten.
 
@@ -31,7 +35,7 @@ Die SHA-256-Summe der Datei steht beim Download. Alle Versionen sind mit demselb
 
 `CB:55:06:9C:04:36:82:DC:9F:14:F4:5F:0C:83:88:AF:3B:6F:BF:7D:BD:93:4C:A9:7C:70:12:A2:D4:9B:D8:4F`
 
-Ein eigenes F-Droid-Repo kommt später. Im offiziellen F-Droid gibt es die App nicht.
+Ein eigenes F-Droid-Repo gibt es auf [keto-kochen.pages.dev](https://keto-kochen.pages.dev). Im offiziellen F-Droid gibt es die App nicht.
 
 ## Einrichten
 
@@ -40,6 +44,10 @@ Ein eigenes F-Droid-Repo kommt später. Im offiziellen F-Droid gibt es die App n
 3. Optional mailbox.org, Nextcloud, einen eigenen Server oder Picnic verbinden. Die Anbindung an Monsieur Cuisine folgt als Beta.
 
 Nichts davon ist Pflicht: Mit den mitgelieferten Rezepten geht es sofort los.
+
+## Nicht streng keto?
+
+Zu fast jedem Gericht hier passen Kritharaki als Beilage, die kleinen griechischen Reisnudeln. Wer es nicht streng keto mag, nimmt einfach diese. Oder Reis bzw. Nudeln dazu. So isst die ganze Familie mit, und nur die Beilage entscheidet, wie keto es wird.
 
 ## Kalendereinträge
 
@@ -193,6 +201,7 @@ die App alle Dateien vorher an, danach gleicht sie bei jedem Start ab.
 - Neue Dateien werden in beide Richtungen kopiert, Änderungen auf einer Seite übernommen.
 - Gleiche Namen gelten als dasselbe Rezept (`Feta_Spinat_Muffins.pdf` = „Feta Spinat Muffins“).
 - Gelöscht wird nie. Was auf einer Seite gelöscht wurde, kommt dort nicht zurück.
+- Hat sich ein Rezept in der Cloud oder im Rezeptordner geändert, während es in der App offen ist, warnt sie vor dem Speichern und überschreibt nichts ohne deine Bestätigung.
 - Haben sich beide Seiten geändert, bleiben beide Fassungen, und die App meldet es.
 - Kopiert werden nur Rezepte, also Dateien mit Zutaten. Dateien mit „Einkaufsliste“, „Anleitung“, „Übergabe“, „Readme“, „Agent“
   oder „Muse“ im Namen gelten als Notizen. „Andere Dateien anzeigen“ blendet sie ein, über das Menü eines Rezepts lässt sich jede Datei ausblenden.

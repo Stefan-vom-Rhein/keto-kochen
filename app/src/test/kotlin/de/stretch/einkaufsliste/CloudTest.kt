@@ -1,8 +1,10 @@
 package de.stretch.einkaufsliste
 
 import android.app.Application
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
@@ -11,7 +13,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelProvider
 import de.stretch.einkaufsliste.core.CloudServer
@@ -189,8 +193,39 @@ class CloudTest {
         server.file("Rezepte/Gulasch.md", recipe(7, "Zwiebeln"), 1_790_000_700)
         model.saveRecipe(model.opened!!, recipe(3, "Zwiebeln"))
         settle(model)
-        assertEquals(listOf("Die Datei wurde dort inzwischen geändert. Bitte aktualisieren."), model.read())
+        assertEquals(emptyList<String>(), model.read())
+        assertEquals("„Gulasch“ wurde bei 127.0.0.1 geändert, seit du es hier geöffnet hast. Wenn du überschreibst, geht diese Änderung verloren.", model.overwriting?.question)
         assertEquals(recipe(7, "Zwiebeln"), server.text("Rezepte/Gulasch.md"))
+        // Auch wenn die App die Dateiliste inzwischen neu geladen hat, zählt der Stand, aus dem der offene Text stammt.
+        model.keepOther()
+        model.refresh(Source.SERVER)
+        settle(model)
+        model.saveRecipe(model.opened!!, recipe(3, "Zwiebeln"))
+        settle(model)
+        val warning = model.overwriting!!
+        // Ändert sich die Datei nach der Warnung noch einmal, gilt die Bestätigung dafür nicht.
+        server.file("Rezepte/Gulasch.md", recipe(8, "Zwiebeln"), 1_790_000_800)
+        model.saveRecipe(warning.open, warning.text, warning)
+        settle(model)
+        assertEquals(recipe(8, "Zwiebeln"), server.text("Rezepte/Gulasch.md"))
+        model.saveRecipe(warning.open, warning.text, model.overwriting)
+        settle(model)
+        assertEquals(listOf("Gespeichert."), model.read())
+        assertEquals(recipe(3, "Zwiebeln"), server.text("Rezepte/Gulasch.md"))
+        // Dort gelöscht: Auch das Anlegen braucht eine Bestätigung.
+        model.open(model.recipes(Source.SERVER).single())
+        waitUntil { model.opened != null }
+        settle(model)
+        server.entries.remove("Rezepte/Gulasch.md")
+        model.saveRecipe(model.opened!!, recipe(4, "Zwiebeln"))
+        settle(model)
+        assertNull(server.text("Rezepte/Gulasch.md"))
+        assertEquals("Neu anlegen", model.overwriting?.button)
+        model.overwriting!!.let { model.saveRecipe(it.open, it.text, it) }
+        settle(model)
+        assertEquals(listOf("Gespeichert."), model.read())
+        assertEquals(recipe(4, "Zwiebeln"), server.text("Rezepte/Gulasch.md"))
+        server.file("Rezepte/Gulasch.md", recipe(7, "Zwiebeln"), 1_790_000_900)
         model.refresh(Source.SERVER)
         settle(model)
         model.open(model.recipes(Source.SERVER).single())
@@ -202,6 +237,82 @@ class CloudTest {
         assertEquals(listOf("Gespeichert."), model.read())
         assertEquals(recipe(3, "Zwiebeln"), server.text("Rezepte/Gulasch.md"))
         assertEquals("3 Zwiebeln", model.recipes(Source.SERVER).single().let { model.open(it); waitUntil { model.opened != null }; model.opened!!.recipe.ingredients.first().toString() })
+    }
+
+    /** Lehnt der Server die Anmeldung ab, bleibt die Verbindung trotzdem gespeichert, und niemand muss sich neu verbinden. */
+    @Test fun anmeldungAbgelehnt() {
+        val server = fake("/servlet/webdav.infostore").folder("Rezepte").file("Rezepte/Gulasch.md", recipe(2, "Zwiebeln"))
+        for (n in 1..8) server.folder("Rezepte/$n").file("Rezepte/$n/Curry $n.md", recipe(n, "Zwiebeln"))
+        server.oneRequestPerConnection = true
+        val account = CloudAccount("mailbox.org", "${server.url}/servlet/webdav.infostore/", Login("ich", " ge\"heim ä€"), folder = "Rezepte", folderName = "Rezepte")
+        server.password = account.login.password
+        Store(app).save(Source.MAILBOX, account)
+        assertEquals(account, Store(app).account(Source.MAILBOX))
+        // Viele Dateien gleichzeitig, bei jedem Start von vorn
+        repeat(5) {
+            val model = model()
+            assertEquals(emptyList<String>(), model.read())
+            assertEquals(9, model.recipes(Source.MAILBOX).size)
+            store().saveTexts(Source.MAILBOX, emptyMap())
+        }
+        // Eine kurze Störung fällt nicht auf.
+        server.hiccups.set(1)
+        assertEquals(emptyList<String>(), model().read())
+        // Eine längere führt zu einer Meldung, danach geht es von selbst weiter.
+        server.password = "anders"
+        val model = model()
+        val text = model.read().single()
+        assertTrue(text, text.startsWith("mailbox.org: Der Server hat die Anmeldung gerade abgelehnt.") && "neu verbinden" !in text)
+        assertEquals(account, Store(app).account(Source.MAILBOX))
+        server.password = account.login.password
+        model.refreshAll()
+        settle(model)
+        assertEquals(emptyList<String>(), model.read())
+        assertEquals(9, model.recipes(Source.MAILBOX).size)
+    }
+    private fun store() = Store(app)
+
+    /** Mit Abgleich kommt „Speichern“ im Ordner auch in der Cloud an. Also darf es dort ebenfalls nichts ohne Warnung ersetzen. */
+    @Test fun speichernMitAbgleich() {
+        val server = fake().folder("Rezepte").file("Rezepte/Curry.md", recipe(1, "Zwiebel"))
+        val store = Store(app)
+        store.folder = fakeFolder(File(app.cacheDir, "speichern"), "Curry.md" to recipe(1, "Zwiebel"))
+        store.save(Source.SERVER, account(server))
+        store.syncing = setOf(Source.SERVER)
+        val model = model()
+        model.read()
+        fun open() { model.open(model.recipes(Source.LOCAL).single()); waitUntil { model.opened != null }; settle(model) }
+        // Während das Rezept offen ist, holt der Abgleich eine neue Fassung in den Ordner.
+        open()
+        server.file("Rezepte/Curry.md", recipe(5, "Zwiebel"), 1_790_000_500)
+        model.refreshAll()
+        settle(model)
+        assertEquals(recipe(5, "Zwiebel"), here("Curry.md"))
+        model.saveRecipe(model.opened!!, recipe(2, "Zwiebel"))
+        settle(model)
+        assertTrue(model.overwriting!!.question.startsWith("„Curry“ wurde im Rezeptordner geändert"))
+        assertEquals(recipe(5, "Zwiebel"), here("Curry.md"))
+        assertEquals(recipe(5, "Zwiebel"), server.text("Rezepte/Curry.md"))
+        model.keepOther()
+
+        // Beide Seiten geändert: Der Abgleich lässt beide stehen, und das nächste Speichern fragt.
+        open()
+        server.file("Rezepte/Curry.md", recipe(6, "Zwiebel"), 1_790_000_600)
+        model.read()
+        model.saveRecipe(model.opened!!, recipe(2, "Zwiebel"))
+        settle(model)
+        assertTrue("Unterschiedliche Fassungen, nichts überschrieben: Curry.md" in model.read())
+        assertEquals(recipe(6, "Zwiebel"), server.text("Rezepte/Curry.md"))
+        open()
+        model.saveRecipe(model.opened!!, recipe(3, "Zwiebel"))
+        settle(model)
+        assertTrue(model.overwriting!!.question.startsWith("Bei 127.0.0.1 liegt eine andere Fassung von „Curry“."))
+        assertEquals(recipe(6, "Zwiebel"), server.text("Rezepte/Curry.md"))
+        assertEquals(recipe(2, "Zwiebel"), here("Curry.md"))
+        model.overwriting!!.let { model.saveRecipe(it.open, it.text, it) }
+        settle(model)
+        assertEquals(recipe(3, "Zwiebel"), here("Curry.md"))
+        assertEquals(recipe(3, "Zwiebel"), server.text("Rezepte/Curry.md"))
     }
 
     @Test fun nextcloudImBrowser() {
@@ -243,6 +354,26 @@ class CloudTest {
         waitUntil { revoked }
         settle(again)
         assertFalse(again.isLinked(Source.NEXTCLOUD))
+    }
+
+    /** Ohne Namen im Konto heißt der persönliche Ordner bei mailbox.org ".. ..". Die Auswahl muss trotzdem dort beginnen, denn eine Ebene höher darf niemand etwas anlegen. */
+    @Test fun mailboxOhneNamen() {
+        val server = fake("/servlet/webdav.infostore").folder("Public infostore").folder("Userstore").folder("Userstore/.. ..").folder("Userstore/.. ../Fotos")
+        Store(app).save(Source.MAILBOX, CloudAccount("mailbox.org", "${server.url}/servlet/webdav.infostore/", Login("ich", "geheim")))
+        val model = model()
+        model.browse(Source.MAILBOX)
+        waitUntil { model.browsing != null }
+        settle(model)
+        assertEquals("Userstore/.. ..", model.browsing!!.path)
+        assertEquals(listOf("Fotos"), model.browsing!!.folders.map { it.name })
+        model.createFolder("Rezepte")
+        waitUntil { model.browsing?.path == "Userstore/.. ../Rezepte" }
+        settle(model)
+        server.file("Userstore/.. ../Rezepte/Gulasch.md", recipe(2, "Zwiebeln"))
+        model.takeFolder(Source.MAILBOX, model.browsing!!.path!!, "Rezepte")
+        waitUntil { model.recipes(Source.MAILBOX).isNotEmpty() }
+        settle(model)
+        assertEquals(listOf("Gulasch"), model.recipes(Source.MAILBOX).map { it.title })
     }
 
     @Test fun mailboxOhneAdresse() {
@@ -296,6 +427,28 @@ class CloudScreenTest {
             ui.onNodeWithText("127.0.0.1").assertIsDisplayed()
             ui.onNodeWithText("Gulasch").assertIsDisplayed()
             ui.shot("cloud-rezepte")
+            // Hat jemand das Rezept auf dem Server geändert, während es hier offen ist, warnt die App vor dem Speichern.
+            ui.onNodeWithText("Gulasch").performClick()
+            ui.waitUntil(10_000) { ui.waitForIdle(); model.opened != null && model.busy == 0 }
+            ui.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Rezept bearbeiten"))
+            ui.onNodeWithText("Rezept bearbeiten").performClick()
+            ui.onNode(hasSetTextAction()).performTextReplacement("Zutaten:\n- 3 Zwiebeln")
+            server.file("Rezepte/Gulasch.md", "Zutaten:\n- 7 Zwiebeln", 1_790_000_500)
+            ui.onNodeWithText("Speichern").performClick()
+            ui.waitUntil(10_000) { ui.waitForIdle(); model.overwriting != null && model.busy == 0 }
+            ui.onNodeWithText("Achtung: inzwischen geändert").assertIsDisplayed()
+            ui.shot("speichern-warnung")
+            // Abbrechen lässt beides, wie es ist: die Datei dort und den Text hier.
+            ui.onNode(hasText("Abbrechen") and hasAnyAncestor(isDialog())).performClick()
+            assertEquals("Zutaten:\n- 7 Zwiebeln", server.entries.getValue("Rezepte/Gulasch.md").bytes!!.decodeToString())
+            ui.onNode(hasSetTextAction()).assert(hasText("Zutaten:\n- 3 Zwiebeln"))
+            ui.onNodeWithText("Speichern").performClick()
+            ui.waitUntil(10_000) { ui.waitForIdle(); model.overwriting != null && model.busy == 0 }
+            ui.onNodeWithText("Überschreiben").performClick()
+            ui.waitUntil(10_000) { ui.waitForIdle(); model.opened == null && model.busy == 0 }
+            assertEquals("Zutaten:\n- 3 Zwiebeln", server.entries.getValue("Rezepte/Gulasch.md").bytes!!.decodeToString())
+            // Die Meldung unten verdeckt sonst den Knopf zum Trennen.
+            ui.waitUntil(10_000) { ui.waitForIdle(); model.messages.isEmpty() }
             ui.onNodeWithContentDescription("Einstellungen").performClick()
             ui.onNodeWithText("Ordner „Rezepte“. Zum Abgleichen", substring = true).assertExists()
             ui.onNodeWithContentDescription("127.0.0.1 trennen").performScrollTo().performClick()

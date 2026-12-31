@@ -6,6 +6,8 @@ import java.net.InetSocketAddress
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ClientsTest {
@@ -49,9 +51,11 @@ class ClientsTest {
     }
 
     @Test fun driveDateien() {
+        var file = """{"id":"a","name":"A.pdf","mimeType":"application/pdf","modifiedTime":"2026-02-23T01:41:04.141Z"}"""
         answer = { method, path ->
             when {
                 "alt=media" in path -> "PDF"
+                "trashed" in path && path.startsWith("/files/a?") -> file
                 "/export" in path -> "EXPORT"
                 method == "GET" -> """{"files":[{"id":"a","name":"A.pdf","mimeType":"application/pdf","modifiedTime":"2026-02-23T01:41:04.141Z"},
                     {"id":"b","name":"B","mimeType":"application/vnd.google-apps.document"},{"id":"c","name":"Foto.jpg","mimeType":"image/jpeg"}]}"""
@@ -69,8 +73,18 @@ class ClientsTest {
         assertEquals("POST", method)
         assertTrue(path.startsWith("/upload/files?uploadType=multipart"))
         assertTrue("\r\n\r\nINHALT\r\n--teil-" in body && "\"parents\":[\"ordner\"]" in body)
-        g.uploadTo(CloudFile("a", "A"), "application/pdf", "NEU".toByteArray())
+        // Vor dem Überschreiben sieht die App nach, ob die Datei dort noch so ist wie beim Laden.
+        val stand = file
+        g.uploadTo(pdf, "application/pdf", "NEU".toByteArray())
         assertEquals("NEU", requests.last().third)
+        for (other in listOf(stand.replace("04.141Z", "09.000Z"), stand.replace("}", ""","trashed":true}"""))) {
+            file = other
+            requests.clear()
+            assertEquals(412, assertFailsWith<HttpException> { g.uploadTo(pdf, "application/pdf", "NEU".toByteArray()) }.status)
+            assertEquals(412, assertFailsWith<HttpException> { g.writeTo(pdf, "NEU") }.status)
+            assertEquals(setOf("GET"), requests.map { it.first }.toSet())
+        }
+        assertNull(g.current(pdf))
     }
 
     @Test fun driveUnterordner() {

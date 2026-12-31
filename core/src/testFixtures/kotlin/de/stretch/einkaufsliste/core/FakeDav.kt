@@ -15,6 +15,7 @@ import java.util.Base64
 import java.util.TreeMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 import javax.net.ssl.SSLContext
 
 /** Kleiner WebDAV-Server mit den Eigenheiten echter Server. Ordner haben als Inhalt null. */
@@ -27,6 +28,10 @@ class FakeDav(private val base: String = "/dav", private val https: SSLContext? 
     var refusesConditions = false
     /** Verweigert die Anmeldung auf einer weiterbenutzten Verbindung */
     var oneRequestPerConnection = false
+    /** So viele der nächsten richtigen Anmeldungen lehnt der Server trotzdem ab */
+    val hiccups = AtomicInteger()
+    /** Kennungen ohne Anführungszeichen (wie Open-Xchange) */
+    var bareTags = false
     var digest = false
     var password = "geheim"
     /** Weitere Adressen: Methode, Pfad und Inhalt der Anfrage → Status und Antwort */
@@ -44,7 +49,7 @@ class FakeDav(private val base: String = "/dav", private val https: SSLContext? 
     fun stop() { server.stop(0); pool.shutdownNow() }
     fun folder(path: String) = apply { entries[path] = Entry(null) }
     fun file(path: String, text: String, changed: Long = 1_790_000_000) = apply { entries[path] = Entry(text.toByteArray(), changed) }
-    private fun tag(e: Entry) = "\"${e.bytes.contentHashCode()}-${e.changed}\""
+    private fun tag(e: Entry) = "${e.bytes.contentHashCode()}-${e.changed}".let { if (bareTags) it else "\"$it\"" }
 
     private fun allowed(x: HttpExchange): Boolean {
         val used = x.remoteAddress.port in ports
@@ -55,7 +60,7 @@ class FakeDav(private val base: String = "/dav", private val https: SSLContext? 
             else sent?.startsWith("Digest ") == true && Regex("""(\w+)="?([^",]+)"?""").findAll(sent).associate { it.groupValues[1] to it.groupValues[2] }.let { d ->
                 d["response"] == md5("${md5("ich:Test:$password")}:${d["nonce"]}:${d["nc"]}:${d["cnonce"]}:auth:${md5("${x.requestMethod}:${x.requestURI}")}")
             }
-        if (right && !(oneRequestPerConnection && used)) return true
+        if (right && !(oneRequestPerConnection && used) && hiccups.getAndUpdate { maxOf(it - 1, 0) } == 0) return true
         x.responseHeaders.add("WWW-Authenticate", if (digest) """Digest realm="Test", nonce="abc", qop="auth", algorithm=MD5""" else """Basic realm="Test"""")
         return false
     }

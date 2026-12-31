@@ -112,7 +112,7 @@ class Clouds(private val store: Store, private val local: LocalRecipes, private 
 
     private fun server(source: Source): Dav {
         val account = accounts[source]?.copy(folder = null, folderName = null) ?: throw IOException("${source.label} ist nicht verbunden.")
-        return servers.getOrPut(account) { Dav(Net(account.login, account.trusted), account.root) }
+        return servers.getOrPut(account) { Dav(Net(account.login, account.trusted, saved = true), account.root) }
     }
 
     /** WebDAV-Adresse des gewählten Ordners */
@@ -148,7 +148,16 @@ class Clouds(private val store: Store, private val local: LocalRecipes, private 
     private fun bytes(cloud: Cloud, file: CloudFile): ByteArray = if (cloud is GoogleDocs && file.isDoc) cloud.read(file.id).toByteArray() else cloud.download(file)
     private fun parse(file: CloudFile, bytes: ByteArray): Recipe = if (file.isDoc) RecipeParser.parse(file.title(), bytes.decodeToString()) else local.parse(file.name, bytes)
 
-    suspend fun read(ref: RecipeRef): Recipe = recipes(ref.source)[ref.id]?.recipe ?: file(ref).let { f -> open(ref.source) { parse(f, bytes(it, f)) } }
+    /** Rezept und der Stand der Datei, aus dem es gelesen ist */
+    suspend fun read(ref: RecipeRef): Pair<Recipe, CloudFile> {
+        val file = file(ref)
+        recipes(ref.source)[ref.id]?.takeIf { it.modified >= 0 }?.let { r -> return r.recipe to file.copy(modified = r.modified, version = r.version) }
+        return open(ref.source) { cloud ->
+            // Den Stand vor dem Inhalt holen: Ändert sich dazwischen etwas, fällt es beim Speichern auf.
+            val now = cloud.current(file)?.let { file.copy(modified = it.modified, version = it.version) } ?: file
+            parse(file, bytes(cloud, file)) to now
+        }
+    }
 
     /** Beim nächsten Laden neu lesen, auch wenn der Server die Änderung noch nicht meldet */
     fun forget(id: String) {

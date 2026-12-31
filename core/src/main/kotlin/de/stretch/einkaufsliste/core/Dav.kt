@@ -21,6 +21,9 @@ class Dav(private val net: Net, root: String) : Cloud {
         if (folder && path.isNotEmpty()) addPathSegment("")
     }.build()
 
+    /** Ein Punkt am Anfang versteckt eine Datei oder einen Ordner. In "Userstore" nicht, da heißen die Ordner wie ihre Besitzer: Wer bei mailbox.org keinen Namen angegeben hat, heißt vielleicht ".. ..". */
+    private val Item.isHidden get() = name.startsWith(".") && address(path).pathSegments.let { it.getOrNull(it.size - 2) } != USERS
+
     /** Vollständige Adresse eines Ordners zum Weitergeben, auch dann ohne Zugangsdaten, wenn sie in der eingetippten Adresse standen */
     fun url(folder: String): String = address(folder, true).newBuilder().username("").password("").build().toString()
 
@@ -44,7 +47,7 @@ class Dav(private val net: Net, root: String) : Cloud {
     private fun Item.file() = CloudFile(path, Sync.fileName(name, path.substringBeforeLast('/', "").substringAfterLast('/')), "", modified, version)
 
     /** Unterordner, ohne versteckte */
-    fun folders(path: String): List<CloudFile> = list(path, true).filter { it.isFolder && !it.name.startsWith(".") }.map { CloudFile(it.path, it.name, "") }
+    fun folders(path: String): List<CloudFile> = list(path, true).filter { it.isFolder && !it.isHidden }.map { CloudFile(it.path, it.name, "") }
 
     fun createFolder(path: String) { net.send("MKCOL", address(path, true)) }
 
@@ -55,8 +58,8 @@ class Dav(private val net: Net, root: String) : Cloud {
         var level = list(folder, true)
         val files = mutableListOf<Item>()
         repeat(DEPTH) { depth ->
-            files += level.filter { !it.isFolder && !it.name.startsWith(".") && it.name.substringAfterLast('.', "").lowercase() in Sync.types && it.size <= BIGGEST }
-            val folders = level.filter { it.isFolder && !it.name.startsWith(".") && !Sync.isArchive(it.name) }
+            files += level.filter { !it.isFolder && !it.isHidden && it.name.substringAfterLast('.', "").lowercase() in Sync.types && it.size <= BIGGEST }
+            val folders = level.filter { it.isFolder && !it.isHidden && !Sync.isArchive(it.name) }
             // Ein einzelner gesperrter Ordner hält die übrigen nicht auf, ein Ausfall des Servers schon: Sonst sähe es aus, als wären Dateien gelöscht.
             level = if (depth == DEPTH - 1) emptyList() else folders.parallel { f ->
                 try { list(f.path, true) } catch (e: HttpException) { if (e.status == 403 || e.status == 404) emptyList() else throw e }
@@ -79,17 +82,23 @@ class Dav(private val net: Net, root: String) : Cloud {
         throw IOException("Der Name „$name“ ist auf dem Server schon vergeben.")
     }
 
-    /** Ersetzt die Datei nur, wenn sie dort noch so ist wie zuletzt gelesen; das geht nicht bei jedem Server. */
-    override fun uploadTo(file: CloudFile, mime: String, bytes: ByteArray): CloudFile = put(file.id, mime, bytes, file.version)
+    override fun current(file: CloudFile): CloudFile? = find(file.id)
 
-    /** [known]: Stand, den die Datei dort haben muss, null für eine neue. Manche Server lehnen auch eine erfüllte Bedingung ab, dann sieht die App selbst nach. */
-    private fun put(path: String, mime: String, bytes: ByteArray, known: String?): CloudFile {
+    override fun uploadTo(file: CloudFile, mime: String, bytes: ByteArray): CloudFile = put(file.id, mime, bytes, file)
+
+    /**
+     * [known]: Stand, den die Datei dort haben muss, null für eine neue. Die App sieht immer selbst nach, denn manche Server übergehen die Bedingung,
+     * andere lehnen auch eine erfüllte ab. Beachtet der Server sie, fällt auch auf, was in dem Augenblick dazwischen geschieht.
+     */
+    private fun put(path: String, mime: String, bytes: ByteArray, known: CloudFile?): CloudFile {
+        if (known != null && !known.isSame(find(path))) throw HttpException(412, "")
         val type = mapOf("Content-Type" to mime)
-        val condition = if (known == null) "If-None-Match" to "*" else if (known.startsWith("\"")) "If-Match" to known else null
+        // Open-Xchange schreibt seine Kennung ohne Anführungszeichen, erwartet sie hier aber wie üblich mit. "W/" gilt für Bedingungen nicht.
+        val condition = if (known == null) "If-None-Match" to "*" else known.version.takeIf { it.isNotEmpty() && !it.startsWith("W/") }?.let { "If-Match" to if (it.startsWith("\"")) it else "\"$it\"" }
         try {
             net.send("PUT", address(path), type + listOfNotNull(condition), bytes)
         } catch (e: HttpException) {
-            if (e.status != 412 || condition == null || find(path)?.version != known) throw e
+            if (e.status != 412 || condition == null || find(path).let { if (known == null) it != null else !known.isSame(it) }) throw e
             net.send("PUT", address(path), type, bytes)
         }
         return find(path) ?: throw IOException("Die Datei ist nicht auf dem Server angekommen.")

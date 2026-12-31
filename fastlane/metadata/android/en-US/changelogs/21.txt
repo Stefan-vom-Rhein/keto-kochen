@@ -1,0 +1,4 @@
+Improvements for mailbox.org and other cloud storage
+• Saving no longer overwrites other people’s changes: if a recipe has changed in the meantime, the app warns you and asks first
+• “Login expired” sometimes appeared although the password was correct. This is fixed
+• mailbox.org: the folder picker starts in your personal folder, even if your account has no name

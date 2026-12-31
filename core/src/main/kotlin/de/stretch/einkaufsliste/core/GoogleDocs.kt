@@ -55,8 +55,18 @@ open class GoogleDocs(
             headers + ("Content-Type" to "multipart/related; boundary=$boundary"), head.toByteArray() + bytes + "\r\n--$boundary--\r\n".toByteArray()).body))
     }
 
-    override fun uploadTo(file: CloudFile, mime: String, bytes: ByteArray): CloudFile = file(JSONObject(httpBytes("PATCH",
-        "$upload/files/${file.id.enc()}?uploadType=media&fields=${FIELDS.enc()}&supportsAllDrives=true", headers + ("Content-Type" to mime), bytes).body))
+    override fun current(file: CloudFile): CloudFile? = try {
+        JSONObject(call("GET", "$drive/files/${file.id.enc()}?fields=${"$FIELDS,trashed".enc()}&supportsAllDrives=true")).takeIf { !it.optBoolean("trashed") }?.let { file(it) }
+    } catch (e: HttpException) { if (e.status == 404) null else throw e }
+
+    /** Drive kennt keine Bedingung beim Speichern, also sieht die App vorher nach. */
+    private fun check(file: CloudFile) { if (!file.isSame(current(file))) throw HttpException(412, "") }
+
+    override fun uploadTo(file: CloudFile, mime: String, bytes: ByteArray): CloudFile {
+        check(file)
+        return file(JSONObject(httpBytes("PATCH",
+            "$upload/files/${file.id.enc()}?uploadType=media&fields=${FIELDS.enc()}&supportsAllDrives=true", headers + ("Content-Type" to mime), bytes).body))
+    }
 
     fun name(id: String): String = JSONObject(call("GET", "$drive/files/${id.enc()}?fields=name&supportsAllDrives=true")).getString("name")
 
@@ -70,6 +80,9 @@ open class GoogleDocs(
         write(file.getString("id"), text)
         return CloudFile(file.getString("id"), file.getString("name"))
     }
+
+    /** Ersetzt den Text eines Dokuments, das dort noch den Stand von [file] hat. */
+    fun writeTo(file: CloudFile, text: String) { check(file); write(file.id, text) }
 
     /** Ersetzt den gesamten Text des Dokuments. */
     open fun write(id: String, text: String) {

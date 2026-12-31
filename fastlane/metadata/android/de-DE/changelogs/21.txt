@@ -1,0 +1,4 @@
+Verbesserungen für mailbox.org und andere Clouds
+• Speichern überschreibt keine fremden Änderungen mehr: Hat sich ein Rezept inzwischen geändert, warnt die App und fragt nach
+• „Anmeldung abgelaufen“ erschien manchmal, obwohl das Passwort stimmte. Das ist behoben
+• mailbox.org: Die Ordnerauswahl beginnt in deinem persönlichen Ordner, auch wenn im Konto kein Name steht

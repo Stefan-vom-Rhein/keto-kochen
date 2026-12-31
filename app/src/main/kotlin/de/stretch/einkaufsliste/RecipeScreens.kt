@@ -227,6 +227,7 @@ fun RecipeView(model: AppModel, open: OpenRecipe) {
             TextButton({ editing = false; text = recipe.text }) { Text("Abbrechen") }
         }
         if (confirm) Confirm("Das Google-Dokument wird durch reinen Text ersetzt. Formatierungen und Bilder gehen verloren.", "Ersetzen", { confirm = false }) { model.saveRecipe(open, text) }
+        model.overwriting?.takeIf { it.open === open }?.let { o -> Confirm(o.question, o.button, { model.keepOther() }, "Achtung: inzwischen geändert") { model.saveRecipe(o.open, o.text, o) } }
         return
     }
     val ingredients = current.ingredientsFor(servings)

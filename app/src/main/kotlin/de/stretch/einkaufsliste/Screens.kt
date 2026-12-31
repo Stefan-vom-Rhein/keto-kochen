@@ -182,8 +182,9 @@ fun Menu(entries: List<Pair<String, () -> Unit>>) {
 }
 
 @Composable
-fun Confirm(text: String, button: String, onDismiss: () -> Unit, onConfirm: () -> Unit) = AlertDialog(
+fun Confirm(text: String, button: String, onDismiss: () -> Unit, title: String? = null, onConfirm: () -> Unit) = AlertDialog(
     onDismissRequest = onDismiss,
+    title = title?.let { { Text(it) } },
     text = { Text(text) },
     confirmButton = { TextButton({ onDismiss(); onConfirm() }) { Text(button) } },
     dismissButton = { TextButton(onDismiss) { Text("Abbrechen") } },

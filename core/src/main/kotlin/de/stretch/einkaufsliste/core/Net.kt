@@ -1,6 +1,7 @@
 package de.stretch.einkaufsliste.core
 
 import okhttp3.Challenge
+import okhttp3.ConnectionPool
 import okhttp3.Credentials
 import okhttp3.Headers
 import okhttp3.Headers.Companion.toHeaders
@@ -49,13 +50,21 @@ class Answer(val url: HttpUrl, val bytes: ByteArray, private val headers: Header
 /**
  * Verbindung zu eigenen Servern und zu Agenten. Unverschlüsselt spricht sie nur mit Geräten im Heimnetz.
  * [trusted]: Fingerabdruck eines Zertifikats, das der Nutzer selbst bestätigt hat.
+ * [saved]: Die Zugangsdaten haben schon einmal gestimmt. Lehnt der Server sie ab, fragt die App nach einer kurzen Pause noch einmal.
  */
-class Net(private val login: Login? = null, private val trusted: String? = null, seconds: Long = 30) {
+class Net(private val login: Login? = null, private val trusted: String? = null, seconds: Long = 30, saved: Boolean = false) {
     /** Zuletzt abgelehntes Zertifikat; der Grund steckt je nach Android-Version verschieden tief in der Ausnahme. */
     @Volatile private var refused: X509Certificate? = null
     @Volatile private var basic = false
     /** Manche Server verweigern die Anmeldung auf einer Verbindung, die schon einmal benutzt wurde; dann bekommt jede Anfrage eine neue. */
     @Volatile private var fresh = false
+    /** Bis dahin wiederholt die App nichts mehr, weil es gerade erst vergeblich war: Viele Fehlversuche könnten den Zugang sperren. */
+    @Volatile private var quietUntil = System.nanoTime()
+    private val isQuiet get() = quietUntil - System.nanoTime() > 0
+    /** Pausen vor den Wiederholungen, wenn der Server die Anmeldung ablehnt, in Millisekunden */
+    private val pauses = if (saved) listOf(0L, PAUSE) else listOf(0L)
+    /** Abgelehnte Anfragen wiederholt die App nacheinander. */
+    private val turn = Any()
 
     private val trust = object : X509TrustManager {
         override fun checkServerTrusted(chain: Array<X509Certificate>, type: String) = try {
@@ -86,12 +95,14 @@ class Net(private val login: Login? = null, private val trusted: String? = null,
         repeat(5) {
             val own = login?.takeIf { to.host == url.host && (to.isHttps || !url.isHttps) }
             var next: HttpUrl? = null
-            fun exchange(authorization: String?): Pair<Answer?, List<Challenge>> {
+            fun exchange(authorization: String?, alone: Boolean): Pair<Answer?, List<Challenge>> {
                 val content = (body ?: ByteArray(0).takeIf { method == "POST" || method == "PUT" })?.toRequestBody()
-                val more = listOfNotNull(authorization?.let { "Authorization" to it }, ("Connection" to "close").takeIf { fresh })
+                val more = listOfNotNull(authorization?.let { "Authorization" to it }, ("Connection" to "close").takeIf { alone })
                 val request = Request.Builder().url(to).headers((headers + more).toHeaders()).method(method, content).build()
                 refused = null
-                val response = try { client.newCall(request).execute() } catch (e: SSLException) { refused?.let { throw UnknownServer(to.host, it) }; throw e }
+                // Mit HTTP/2 teilen sich sonst alle Anfragen eine Verbindung, "Connection: close" hilft da nicht.
+                val caller = if (alone) client.newBuilder().connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS)).build() else client
+                val response = try { caller.newCall(request).execute() } catch (e: SSLException) { refused?.let { throw UnknownServer(to.host, it) }; throw e }
                 return response.use { r ->
                     val bytes = r.body.bytes()
                     next = if (r.code in setOf(301, 302, 303, 307, 308) && (method == "GET" || method == "PROPFIND")) r.header("Location")?.let { to.resolve(it) } else null
@@ -103,20 +114,28 @@ class Net(private val login: Login? = null, private val trusted: String? = null,
                 }
             }
             val password = own?.let { Credentials.basic(it.user, it.password, Charsets.UTF_8) }
-            var (answer, challenges) = exchange(password?.takeIf { basic })
-            if (answer == null && !basic) {
+            // Beides kann eine andere Anfrage inzwischen ändern, hier zählt, womit diese losgegangen ist.
+            val alone = fresh || isQuiet
+            var asBasic = basic
+            var (answer, challenges) = exchange(password?.takeIf { asBasic }, alone)
+            if (answer == null && !asBasic) {
                 val digest = challenges.firstNotNullOfOrNull { c -> if (c.scheme.equals("Digest", true)) digest(c, own!!, method, to) else null }
                     ?.takeUnless { to.isHttps && challenges.any { c -> c.scheme.equals("Basic", true) } }
-                basic = digest == null
-                answer = exchange(digest ?: password).first
+                asBasic = digest == null
+                if (asBasic) basic = true
+                answer = exchange(digest ?: password, alone).first
             }
-            if (answer == null && basic && !fresh) {
-                fresh = true
-                client.connectionPool.evictAll()
-                answer = exchange(password).first
-                if (answer == null) fresh = false
+            if (answer == null && asBasic) synchronized(turn) {
+                for (pause in pauses) {
+                    if (isQuiet) break
+                    Thread.sleep(pause)
+                    answer = exchange(password, true).first ?: continue
+                    if (pause == 0L) fresh = true
+                    break
+                }
+                if (answer == null) quietUntil = System.nanoTime() + QUIET
             }
-            if (answer == null) throw HttpException(401, "")
+            if (answer == null) throw LoginRefused()
             to = next ?: return answer
             if (url.isHttps && !to.isHttps) throw IOException("Der Server leitet auf eine unverschlüsselte Adresse um.")
         }
@@ -124,6 +143,10 @@ class Net(private val login: Login? = null, private val trusted: String? = null,
     }
 
     companion object {
+        private const val PAUSE = 3_000L
+        /** Eine halbe Minute, in Nanosekunden */
+        private const val QUIET = 30_000_000_000L
+
         /** Gemeinsam für alle, damit offene Verbindungen weiterbenutzt werden */
         private val shared by lazy { OkHttpClient() }
         private val system: X509TrustManager by lazy {

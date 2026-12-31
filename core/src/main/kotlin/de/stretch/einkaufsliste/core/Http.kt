@@ -5,7 +5,10 @@ import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URLEncoder
 
-class HttpException(val status: Int, val body: String) : IOException("HTTP $status")
+open class HttpException(val status: Int, val body: String) : IOException("HTTP $status")
+
+/** Der Server nimmt Benutzername und Passwort nicht an, auch nicht auf einer eigenen Verbindung. Ob das Passwort falsch ist, sagt er damit nicht. */
+class LoginRefused : HttpException(401, "")
 
 class HttpResponse(val bytes: ByteArray, private val headers: Map<String, List<String>>) {
     val body: String by lazy { bytes.toString(Charsets.UTF_8) }

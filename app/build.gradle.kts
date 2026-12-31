@@ -20,8 +20,8 @@ android {
         applicationId = "de.stretch.ketokochen"
         minSdk = 26
         targetSdk = 36
-        versionCode = 20
-        versionName = "1.15.1"
+        versionCode = 21
+        versionName = "1.15.2"
         // Zum Testen im Emulator: -Pabi=x86_64
         ndk { abiFilters += (findProperty("abi") as String?)?.split(',') ?: listOf("arm64-v8a", "armeabi-v7a") }
     }

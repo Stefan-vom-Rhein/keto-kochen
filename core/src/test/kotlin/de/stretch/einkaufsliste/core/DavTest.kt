@@ -69,6 +69,28 @@ class DavTest {
         for (typed in listOf("meinmailbox.org", "mailbox.org.example.com", "cloud.example.com/mailbox.org.html")) assertFalse(CloudServer.isMailbox(typed), typed)
     }
 
+    /** Der persönliche Ordner heißt wie sein Besitzer. Wer bei mailbox.org keinen Namen angegeben hat, heißt vielleicht ".. ..", und ein Punkt am Anfang versteckt sonst einen Ordner. */
+    @Test fun mailboxOhneNamen() {
+        val server = fake("/servlet/webdav.infostore").folder("Gelöschte Dateien").folder("Public infostore").folder(".intern").folder("Userstore").folder("Userstore/.. ..").folder("Userstore/.. ../Fotos").folder("Userstore/.. ../.versteckt")
+        // In "Userstore" selbst darf niemand etwas anlegen.
+        server.extra = { method, path, _ -> if (method == "MKCOL" && path.trimEnd('/').endsWith("Userstore/Rezepte")) 403 to "" else null }
+        val net = Net(Login("ich", "geheim"))
+        val dav = Dav(net, "${server.url}/servlet/webdav.infostore/")
+        assertEquals("Userstore/.. ..", dav.home())
+        assertEquals(listOf("Gelöschte Dateien", "Public infostore", "Userstore"), dav.folders("").map { it.name }.sorted())
+        assertEquals(listOf(".. .."), dav.folders("Userstore").map { it.name })
+        assertEquals(listOf("Fotos"), dav.folders(dav.home()).map { it.name })
+        assertEquals(403, assertFailsWith<HttpException> { dav.createFolder("Userstore/Rezepte") }.status)
+        val folder = "${dav.home()}/Rezepte"
+        dav.createFolder(folder)
+        assertEquals("$folder/Curry.md", dav.uploadNew("Curry.md", "text/markdown", "1".toByteArray(), folder).id)
+        assertEquals("1", dav.download(dav.documents(folder).single()).decodeToString())
+        assertEquals(listOf("Curry.md"), dav.documents("Userstore").map { it.name })
+        assertEquals("${server.url}/servlet/webdav.infostore/Userstore/..%20../Rezepte/", dav.url(folder))
+        // Auch wer die Adresse bis dorthin selbst eintippt, sieht den Ordner.
+        assertEquals(listOf(".. .."), Dav(net, "${server.url}/servlet/webdav.infostore/Userstore/").folders("").map { it.name })
+    }
+
     @Test fun anmeldung() {
         val server = fake().folder("Rezepte")
         // Ein falsches Passwort wird nicht an weiteren Adressen ausprobiert.
@@ -84,6 +106,56 @@ class DavTest {
         val old = fake().apply { digest = true }.folder("Rezepte")
         assertEquals(listOf("Rezepte"), old.open().folders("").map { it.name })
         assertEquals(401, assertFailsWith<HttpException> { old.open("falsch") }.status)
+    }
+
+    /** Beim Lesen fragt die App vieles gleichzeitig ab. Keine der Anfragen darf daran scheitern, dass eine andere gerade die Anmeldung klärt. */
+    @Test fun gleichzeitigAnmelden() {
+        repeat(15) {
+            val server = fake("/servlet/webdav.infostore").folder("Rezepte")
+            for (n in 1..12) server.folder("Rezepte/$n").file("Rezepte/$n/Curry $n.md", "$n")
+            server.oneRequestPerConnection = true
+            val dav = Dav(Net(Login("ich", "geheim")), "${server.url}/servlet/webdav.infostore/")
+            assertEquals(12, dav.documents("Rezepte").parallel { dav.download(it) }.size)
+            // Auch gleich nach dem Start, wenn noch keine Anfrage weiß, wie der Server angemeldet werden will
+            val start = Dav(Net(Login("ich", "geheim")), "${server.url}/servlet/webdav.infostore/")
+            assertEquals(12, (1..12).toList().parallel(12) { start.documents("Rezepte/$it").size }.sum())
+        }
+    }
+
+    /** Mit gespeicherten Zugangsdaten führt eine einzelne Ablehnung nicht gleich zu einer Meldung. Ist das Passwort wirklich falsch, bleibt es bei wenigen Versuchen. */
+    @Test fun kurzAbgelehnt() {
+        val server = fake().folder("Rezepte").file("Rezepte/Curry.md", "1")
+        val dav = Dav(Net(Login("ich", "geheim"), saved = true), "${server.url}/dav/")
+        server.hiccups.set(2)
+        assertEquals("1", dav.download(dav.documents("Rezepte").single()).decodeToString())
+        server.password = "anders"
+        server.requests.clear()
+        assertFailsWith<LoginRefused> { dav.documents("Rezepte") }
+        assertEquals(3, server.requests.size)
+        assertEquals(12, (1..12).toList().parallel(12) { assertFailsWith<LoginRefused> { dav.documents("Rezepte") } }.size)
+        assertEquals(15, server.requests.size)
+        // Stimmt es wieder, geht es ohne neues Verbinden weiter.
+        server.password = "geheim"
+        assertEquals("1", dav.download(dav.documents("Rezepte").single()).decodeToString())
+    }
+
+    /** Vor dem Speichern sieht die App selbst nach, denn nicht jeder Server prüft ihre Bedingung. */
+    @Test fun fremdeAenderung() {
+        for (bare in listOf(true, false)) for (refuses in listOf(true, false)) {
+            val server = fake().folder("Rezepte").file("Rezepte/Curry.md", "1")
+            server.bareTags = bare
+            server.refusesConditions = refuses
+            val dav = server.open()
+            val old = dav.documents("Rezepte").single()
+            val new = dav.uploadTo(old, "text/markdown", "2".toByteArray())
+            assertEquals(new, dav.current(old))
+            assertEquals(412, assertFailsWith<HttpException> { dav.uploadTo(old, "text/markdown", "3".toByteArray()) }.status)
+            assertEquals("2", server.entries.getValue("Rezepte/Curry.md").bytes!!.decodeToString())
+            server.entries.remove("Rezepte/Curry.md")
+            assertNull(dav.current(new))
+            assertEquals(412, assertFailsWith<HttpException> { dav.uploadTo(new, "text/markdown", "3".toByteArray()) }.status)
+            assertFalse("Rezepte/Curry.md" in server.entries)
+        }
     }
 
     @Test fun nextcloud() {

@@ -34,7 +34,7 @@ Gibst du der App den Link zu einem Rezept, lädt sie diese Seite. Der Betreiber 
 
 Eine solche Verbindung ist freiwillig. Die Daten gehen direkt zwischen deinem Handy und dem Server hin und her. Wer ihn betreibt, sieht deine IP-Adresse, deine Anmeldung und die übertragenen Dateien. Dort gilt die Datenschutzerklärung des Betreibers.
 
-Die App liest die Namen der Ordner, damit du einen auswählen kannst, und die Dateien in diesem Ordner und seinen Unterordnern. Sie lädt Rezepte hoch, die du dort speicherst oder abgleichst, legt auf Wunsch einen Ordner an und löscht eine Datei nur, wenn du es bestätigst.
+Die App liest die Namen der Ordner, damit du einen auswählen kannst, und die Dateien in diesem Ordner und seinen Unterordnern. Sie lädt Rezepte hoch, die du dort speicherst oder abgleichst, legt auf Wunsch einen Ordner an und löscht eine Datei nur, wenn du es bestätigst. Nimmst du ein Rezept ohne MD-Datei zu den Favoriten und hast keinen Rezeptordner auf dem Handy, legt sie die MD-Datei in der Cloud an.
 
 Nach dem Verbinden lädt die App bei jedem Start neue und geänderte Rezepte von dort. Hast du dem Abgleich mit deinem Rezeptordner zugestimmt, lädt sie bei jedem Start auch neue und geänderte Rezepte vom Handy hoch, ohne noch einmal zu fragen. In den Einstellungen kannst du den Abgleich beenden.
 
