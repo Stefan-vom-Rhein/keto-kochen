@@ -18,12 +18,16 @@ import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
 import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
 import org.junit.Assert.assertTrue
+import org.junit.rules.TestWatcher
+import org.junit.runner.Description
 import org.robolectric.Robolectric
 import org.robolectric.shadows.ShadowDialog
 import org.robolectric.shadows.ShadowLooper
 import java.io.File
 import java.io.FileNotFoundException
 import java.time.LocalDate
+import java.util.TimeZone
+import kotlin.math.abs
 
 abstract class ReadProvider : ContentProvider() {
     override fun onCreate() = true
@@ -95,21 +99,33 @@ class WritableCalendar : ReadProvider() {
 }
 
 class FakeFolder : ReadProvider() {
-    override fun query(uri: Uri, columns: Array<out String>?, s: String?, a: Array<out String>?, o: String?) = MatrixCursor(columns).apply {
-        val folder = DocumentsContract.getDocumentId(uri).let { if (it == "wurzel") root else File(root, it) }
-        folder.listFiles()!!.forEach { addRow(arrayOf<Any>(it.relativeTo(root).path, it.name, if (it.isDirectory) DocumentsContract.Document.MIME_TYPE_DIR else "x/y", it.lastModified())) }
-    }
+    override fun query(uri: Uri, columns: Array<out String>?, s: String?, a: Array<out String>?, o: String?): Cursor = (columns ?: arrayOf("document_id", "_display_name", "last_modified", "_size")).let { all -> MatrixCursor(all).apply {
+        val file = DocumentsContract.getDocumentId(uri).let { if (it == "wurzel") root else File(root, it) }
+        (if (uri.lastPathSegment == "children") file.listFiles()!!.toList() else listOf(file)).forEach { f -> addRow(all.map { when (it) { "_size" -> f.length(); "document_id" -> f.relativeTo(root).path; "_display_name" -> f.name; "mime_type" -> if (f.isDirectory) DocumentsContract.Document.MIME_TYPE_DIR else "x/y"; else -> f.lastModified() } }) }
+    } }
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor =
         ParcelFileDescriptor.open(File(root, DocumentsContract.getDocumentId(uri)), ParcelFileDescriptor.parseMode(mode))
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
-        if (method != "android:createDocument") return null
-        val name = extras!!.getString("_display_name")!!
-        File(root, name).createNewFile()
-        return Bundle().apply { putParcelable("uri", DocumentsContract.buildDocumentUriUsingTree(DocumentsContract.buildTreeDocumentUri("test.ordner", "wurzel"), name)) }
+        fun file(key: String) = DocumentsContract.getDocumentId(extras!!.getParcelable(key, Uri::class.java)!!).let { if (it == "wurzel") root else File(root, it) }
+        val name = extras!!.getString("_display_name")
+        // Wie Android: Verschieben und Umbenennen ersetzen nie eine vorhandene Datei.
+        fun File.to(target: File) { check(!target.exists()); check(renameTo(target)) }
+        val new = when (method) {
+            "android:createDocument" -> File(file("uri"), name!!).also { if (extras.getString("mime_type") == DocumentsContract.Document.MIME_TYPE_DIR) it.mkdir() else it.createNewFile() }
+            "android:renameDocument" -> file("uri").let { old -> File(old.parentFile!!, name!!).also { old.to(it) } }
+            "android:moveDocument" -> { if (!canMove) throw UnsupportedOperationException(); file("uri").let { old -> File(file("android.content.extra.TARGET_URI"), old.name).also { old.to(it) } } }
+            "android:deleteDocument" -> { check(file("uri").deleteRecursively()); return Bundle() }
+            else -> return null
+        }
+        return Bundle().apply { putParcelable("uri", DocumentsContract.buildDocumentUriUsingTree(DocumentsContract.buildTreeDocumentUri("test.ordner", "wurzel"), new.relativeTo(root).path)) }
     }
 
-    companion object { lateinit var root: File }
+    companion object {
+        lateinit var root: File
+        /** Nicht jeder Speicher kann verschieben. */
+        var canMove = true
+    }
 }
 
 /** Wie Drive: eine normale Datei und ein Google-Dokument, das es nur als PDF-Ausgabe gibt. */
@@ -127,6 +143,19 @@ class FakeDrive : ReadProvider() {
     private fun open(name: String) = ParcelFileDescriptor.open(File(root, name), ParcelFileDescriptor.MODE_READ_ONLY)
 
     companion object { lateinit var root: File }
+}
+
+/** Für Tests, deren Name auf „NachMitternacht“ endet, ist es auf dem Handy kurz nach 0 Uhr und nach UTC noch der Tag davor, egal wann sie laufen. */
+class Clock : TestWatcher() {
+    private val zone = TimeZone.getDefault()
+    override fun starting(test: Description) {
+        if (!test.methodName.endsWith("NachMitternacht")) return
+        val minutes = (System.currentTimeMillis() / 60_000 % 1440).toInt()
+        // Weiter als 18 Stunden geht keine Zeitzone; dann liegt der Tag nach UTC eben gleich.
+        val offset = (1470 - minutes).let { if (it > 1080) it - 1440 else it }
+        TimeZone.setDefault(TimeZone.getTimeZone("GMT%s%02d:%02d".format(if (offset < 0) "-" else "+", abs(offset) / 60, abs(offset) % 60)))
+    }
+    override fun finished(test: Description) = TimeZone.setDefault(zone)
 }
 
 fun waitUntil(condition: () -> Boolean) {

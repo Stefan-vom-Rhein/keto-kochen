@@ -44,7 +44,8 @@ class Dav(private val net: Net, root: String) : Cloud {
     }
 
     /** Nextcloud Kochbuch legt jedes Rezept als "recipe.json" in einen eigenen Ordner. */
-    private fun Item.file() = CloudFile(path, Sync.fileName(name, path.substringBeforeLast('/', "").substringAfterLast('/')), "", modified, version)
+    private fun Item.file(top: String = "") = CloudFile(path, Sync.fileName(name, path.substringBeforeLast('/', "").substringAfterLast('/')), "", modified, version,
+        path.substringBeforeLast('/', "").removePrefix(top).trim('/'), size)
 
     /** Unterordner, ohne versteckte */
     fun folders(path: String): List<CloudFile> = list(path, true).filter { it.isFolder && !it.isHidden }.map { CloudFile(it.path, it.name, "") }
@@ -54,18 +55,18 @@ class Dav(private val net: Net, root: String) : Cloud {
     /** Der Ordner, mit dem die Auswahl beginnt. Bei mailbox.org liegt die eigene Ablage zwei Ebenen tief: "Userstore/Vorname Nachname". */
     fun home(): String = if (folders("").none { it.id == USERS }) "" else folders(USERS).singleOrNull()?.id ?: USERS
 
-    override fun documents(folder: String): List<CloudFile> {
+    override fun files(folder: String): List<CloudFile> {
         var level = list(folder, true)
         val files = mutableListOf<Item>()
-        repeat(DEPTH) { depth ->
-            files += level.filter { !it.isFolder && !it.isHidden && it.name.substringAfterLast('.', "").lowercase() in Sync.types && it.size <= BIGGEST }
+        repeat(Sync.DEPTH) { depth ->
+            files += level.filter { !it.isFolder && !it.isHidden }
             val folders = level.filter { it.isFolder && !it.isHidden && !Sync.isArchive(it.name) }
             // Ein einzelner gesperrter Ordner hält die übrigen nicht auf, ein Ausfall des Servers schon: Sonst sähe es aus, als wären Dateien gelöscht.
-            level = if (depth == DEPTH - 1) emptyList() else folders.parallel { f ->
+            level = if (depth == Sync.DEPTH - 1) emptyList() else folders.parallel { f ->
                 try { list(f.path, true) } catch (e: HttpException) { if (e.status == 403 || e.status == 404) emptyList() else throw e }
             }.flatten()
         }
-        return files.map { it.file() }
+        return files.map { it.file(folder) }.filter { it.isPicture || it.name.substringAfterLast('.', "").lowercase() in Sync.types && it.size <= BIGGEST }
     }
 
     override fun download(file: CloudFile, extension: String): ByteArray = net.send("GET", address(file.id)).bytes
@@ -106,8 +107,45 @@ class Dav(private val net: Net, root: String) : Cloud {
 
     override fun trash(file: CloudFile) { net.send("DELETE", address(file.id)) }
 
+    private fun inside(folder: String, name: String) = if (folder.isEmpty()) name else "$folder/$name"
+
+    /** Groß- und Kleinschreibung zählt nicht, sonst stünden „Bilder“ und „bilder“ nebeneinander. */
+    private fun child(folder: String, name: String): String? = list(folder, true).firstOrNull { it.isFolder && Sync.isSameName(it.name, name) }?.path
+
+    override fun subfolder(root: String, path: String): String = path.split('/').filter { it.isNotEmpty() }.fold(root) { folder, name -> child(folder, name) ?: inside(folder, name).also { createFolder(it) } }
+
+    private fun move(from: String, to: String, folder: Boolean) {
+        net.send("MOVE", address(from, folder), mapOf("Destination" to address(to, folder).newBuilder().username("").password("").build().toString(), "Overwrite" to "F"))
+    }
+
+    override fun rename(file: CloudFile, name: String): CloudFile {
+        val to = inside(file.id.substringBeforeLast('/', ""), name)
+        if (to == file.id) return file
+        move(file.id, to, false)
+        return (find(to) ?: throw IOException("Die Datei ist nicht auf dem Server angekommen.")).copy(path = file.path)
+    }
+
+    override fun renameFolder(root: String, path: String, name: String): Boolean {
+        val old = path.split('/').fold(root as String?) { folder, part -> folder?.let { child(it, part) } } ?: return false
+        val parent = old.substringBeforeLast('/', "")
+        if (child(parent, name).let { it != null && it != old }) return false
+        move(old, inside(parent, name), true)
+        return true
+    }
+
+    /** Nextcloud und seine Verwandten rechnen Vorschaubilder selbst aus. */
+    override fun preview(file: CloudFile): ByteArray? {
+        val at = root.pathSegments.indexOf("remote.php")
+        if (at < 0) return null
+        val own = if (root.pathSegments.getOrNull(at + 1) == "dav") root.pathSegments.drop(at + 4) else root.pathSegments.drop(at + 2)
+        val path = "/" + (own.filter { it.isNotEmpty() } + file.id).joinToString("/")
+        val url = root.newBuilder().encodedPath("/" + root.encodedPathSegments.take(at).joinToString("") { "$it/" } + "index.php/core/preview.png").addQueryParameter("file", path)
+            .addQueryParameter("x", "$PREVIEW").addQueryParameter("y", "$PREVIEW").addQueryParameter("a", "1").build()
+        return net.send("GET", url).bytes
+    }
+
     companion object {
-        private const val DEPTH = 3
+        private const val PREVIEW = 400
         private const val USERS = "Userstore"
         /** So große Dateien sind keine Rezepte. */
         private const val BIGGEST = 30_000_000L

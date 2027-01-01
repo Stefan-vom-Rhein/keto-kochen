@@ -20,8 +20,8 @@ android {
         applicationId = "de.stretch.ketokochen"
         minSdk = 26
         targetSdk = 36
-        versionCode = 21
-        versionName = "1.15.2"
+        versionCode = 23
+        versionName = "1.15.4"
         // Zum Testen im Emulator: -Pabi=x86_64
         ndk { abiFilters += (findProperty("abi") as String?)?.split(',') ?: listOf("arm64-v8a", "armeabi-v7a") }
     }
@@ -58,6 +58,10 @@ android {
     }
     buildFeatures { compose = true }
     testOptions { unitTests.isIncludeAndroidResources = true }
+}
+// Die App gibt es nur für 64 Bit, das spart 6 MB.
+androidComponents {
+    onVariants(selector().withFlavor("fassung" to "keto")) { it.packaging.jniLibs.excludes.add("lib/armeabi-v7a/**") }
 }
 kotlin { compilerOptions { jvmTarget.set(JvmTarget.JVM_17) } }
 

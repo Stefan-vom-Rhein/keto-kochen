@@ -1,0 +1,11 @@
+Abgleich für Rezepte und Fotos
+• Alle verbundenen Clouds bekommen denselben Stand, auch ohne Ordner auf dem Handy
+• Umbenennen und Löschen auf dem Handy gelten auch in den Clouds
+• Bei zwei verschiedenen Fassungen entscheidest du
+• Backup mit Fotos
+
+Rezepte mit Fotos
+• In der Übersicht, über dem Rezept und beim passenden Schritt im Kochmodus
+• Eigene Fotos im Ordner „Bilder“
+
+Die App läuft nur noch auf Handys mit 64 Bit

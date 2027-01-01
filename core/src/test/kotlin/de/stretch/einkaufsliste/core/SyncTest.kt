@@ -30,7 +30,7 @@ class SyncTest {
         assertEquals(d, plan(listOf(d), listOf(l.copy(modified = 2)), link).uploads.single().replace)
         val both = plan(listOf(d.copy(modified = 2)), listOf(l.copy(modified = 2)), link)
         assertTrue(both.isEmpty)
-        assertEquals(listOf("Curry.pdf"), both.conflicts)
+        assertEquals(listOf("Curry.pdf"), both.conflicts.map { it.cloud.name })
         // Ein Google-Dokument wird nie durch eine Datei ersetzt, ein anderes Format kommt daneben.
         assertEquals(null, plan(listOf(e("Curry", 1, true, "d")), listOf(l.copy(modified = 2)), link).uploads.single().replace)
         assertEquals(null, plan(listOf(d.copy(name = "Curry.md", modified = 2)), listOf(l), link).downloads.single().replace)
@@ -50,8 +50,30 @@ class SyncTest {
         assertEquals(Sync.key("Soße"), Sync.key(Sync.key("Soße")))
     }
 
-    @Test fun geloeschtesKommtNichtZurueck() {
-        assertTrue(plan(listOf(e("Curry.pdf", id = "d")), emptyList(), link).isEmpty)
-        assertTrue(plan(emptyList(), listOf(e("Curry.pdf", id = "l")), link).isEmpty)
+    /** Gelöscht wird nur im Hauptstand. Fehlt etwas nur in der Cloud, kommt es dorthin zurück. */
+    @Test fun loeschenNurImHauptstand() {
+        val c = e("Curry.pdf", id = "d")
+        val l = e("Curry.pdf", id = "l")
+        assertEquals(listOf("curry" to c), plan(listOf(c), emptyList(), link).trash)
+        assertEquals(listOf(l), plan(emptyList(), listOf(l), link, "alt").uploads.map { it.from })
+        assertEquals(setOf("curry"), plan(emptyList(), emptyList(), link).gone)
+        // In der Cloud seither geändert: erst fragen.
+        val changed = plan(listOf(c.copy(modified = 2)), emptyList(), link)
+        assertTrue(changed.isEmpty)
+        assertEquals(listOf(Sync.Conflict("curry", c.copy(modified = 2), null)), changed.conflicts)
+        // Beim ersten Verbinden ist nichts gelöscht, es war nur noch nie da.
+        assertEquals(1 to 0, plan(listOf(c), emptyList()).let { it.downloads.size to it.trash.size })
+    }
+
+    @Test fun fotosUndOrdner() {
+        fun photo(folder: String, name: String, size: Long = 10) = Sync.Entry("$folder/$name", name, 1, path = "Bilder/$folder", size = size)
+        assertEquals("curry/01-fertig.webp", photo("Curry", "01-Fertig.webp").key)
+        // Zusammengesetzte und einzelne Umlaute sind derselbe Name.
+        assertEquals(photo("K\u00e4se", "1.jpg").key, photo("Ka\u0308se", "1.jpg").key)
+        for ((path, name) in listOf("Bilder" to "1.jpg", "Bilder/Curry/tief" to "1.jpg", "Keto/Curry" to "1.jpg", "Bilder/Curry" to "1.heic", "Bilder/Curry" to ".1.jpg", "" to "1.jpg")) assertEquals(false, Sync.isPicture(path, name), "$path/$name")
+        val known = mapOf("curry/1.jpg" to Sync.Link("c", 1, "l", 1, "h", localName = "1.jpg", size = 10), "curry/2.jpg" to Sync.Link("d", 1, "m", 1, "i", localName = "2.jpg", size = 20))
+        assertEquals(listOf("curry" to "Thai-Curry"), Sync.renamedFolders(listOf(photo("Thai-Curry", "1.jpg"), photo("Thai-Curry", "2.jpg", 20)), known))
+        assertEquals(emptyList(), Sync.renamedFolders(listOf(photo("Thai-Curry", "1.jpg", 11), photo("Thai-Curry", "2.jpg", 21)), known))
+        assertEquals(emptyList(), Sync.renamedFolders(listOf(photo("Curry", "1.jpg"), photo("Thai-Curry", "1.jpg")), known))
     }
 }

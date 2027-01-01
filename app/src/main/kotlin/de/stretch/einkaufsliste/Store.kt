@@ -5,6 +5,7 @@ import android.net.Uri
 import android.util.AtomicFile
 import androidx.core.content.edit
 import de.stretch.einkaufsliste.core.Food
+import de.stretch.einkaufsliste.core.Mirror
 import de.stretch.einkaufsliste.core.RecipeParser
 import de.stretch.einkaufsliste.core.ShoppingItem
 import de.stretch.einkaufsliste.core.ShoppingList
@@ -177,14 +178,27 @@ class Store(context: Context) {
         get() = Source.entries.filter { it.isCloud && prefs.getBoolean(key("abgleich", it), false) }.toSet()
         set(v) = prefs.edit { Source.entries.filter { it.isCloud }.forEach { putBoolean(key("abgleich", it), it in v) } }
 
-    fun syncLinks(source: Source): Map<String, Sync.Link> = json(key("abgleich_stand", source)).let { json ->
-        json.keys().asSequence().associate { k ->
-            Sync.key(k) to json.getJSONArray(k).run { Sync.Link(getString(0), getLong(1), getString(2), getLong(3), getString(4), optString(5)) }
-        }
+    /** Schon als zu groß gemeldete Fotos */
+    var bigPhotos: Set<String>
+        get() = set("grosse_fotos")
+        set(value) = put("grosse_fotos", value)
+
+    /** Rezepte und Fotos des Nutzers, solange er keinen Rezeptordner gewählt hat. Liegt nicht im Zwischenspeicher: Den räumt Android bei wenig Platz von selbst. */
+    val ownFolder = File(files, "rezeptordner")
+
+    private fun stateFile(source: Source) = AtomicFile(File(files, "abgleich_${source.name.lowercase()}.json"))
+
+    /** Was beim letzten Abgleich mit dieser Cloud galt. Ist das nicht lesbar, wird wie beim ersten Mal nur zusammengeführt. */
+    fun syncState(source: Source): Mirror.State = stateFile(source).let { file ->
+        if (file.baseFile.exists()) runCatching { Mirror.State.fromJson(JSONObject(file.readFully().decodeToString())) }.getOrDefault(Mirror.State())
+        // Bis Version 1.15 stand er bei den Einstellungen.
+        else Mirror.State(runCatching { Mirror.State.links(json(key("abgleich_stand", source))).mapKeys { Sync.key(it.key) } }.getOrDefault(emptyMap()))
     }
-    fun saveSyncLinks(source: Source, links: Map<String, Sync.Link>) = put(key("abgleich_stand", source), JSONObject().apply {
-        links.forEach { (k, l) -> put(k, JSONArray().put(l.cloudId).put(l.cloudModified).put(l.localId).put(l.localModified).put(l.localHash).put(l.cloudVersion)) }
-    }.toString())
+
+    fun saveSyncState(source: Source, state: Mirror.State?) {
+        if (state == null) stateFile(source).delete() else write(stateFile(source), state.toJson().toString())
+        if (key("abgleich_stand", source) in prefs) put(key("abgleich_stand", source), null as String?)
+    }
     var googleListId: String?
         get() = string("google_liste")
         set(v) = put("google_liste", v)

@@ -7,6 +7,8 @@
 Rezepte, Wochenplan, Einkaufsliste und Kochmodus für Android ab Version 8. Die Liste füllt sich aus dem Essensplan im Kalender und aus deinen Rezepten.
 32 Rezepte sind schon dabei, 25 davon keto. Ohne Konto, ohne Werbung und ohne Bibliotheken von Google-Diensten.
 
+Rezepte und Bilder sind noch im Beta-Status.
+
 *Keto Kochen is a free Android app with recipes, a meal planner, a shopping list and a step-by-step cooking mode. The app and its recipes are in German. Get the APK from the [latest release](https://github.com/Stefan-vom-Rhein/keto-kochen/releases/latest) or add this repository to Obtainium.*
 
 <p>
@@ -117,9 +119,12 @@ Kalender und Orte hat die App darin schon eingetragen, Zugangsdaten nie. Änders
 
 - **Kalender:** Der Agent braucht Schreibrecht für den Kalender, den die App liest. Der Kalender muss auf dem Handy synchronisiert sein.
 - **Cloud:** Jede verbundene Cloud lässt sich anhaken, voreingestellt sind alle. Den Zugang gibst du dem Agenten gesondert, am besten mit einem eigenen App-Passwort.
-- **Ordner auf dem Handy:** für Agenten, die auf dem Handy laufen oder den Ordner abgleichen. Unter GrapheneOS gibst du ihnen mit
+- **Ordner auf dem Handy:** für Agenten, die darauf Zugriff haben. Unter GrapheneOS gibst du ihnen mit
   [Storage Scopes](https://grapheneos.org/usage#storage-scopes) genau diesen Ordner frei.
+- Ein Ort genügt: Was der Agent dort ablegt, Rezepte und Fotos, holt die App beim nächsten Abgleich und verteilt es an alle verbundenen Clouds. Von Hand aufs Handy kopieren musst du nichts.
 - **Text über „Teilen“:** geht immer. Der Agent schreibt das Rezept in den Chat, du teilst den Text mit der App.
+
+Mit der Anleitung hilft der Agent auch beim Import eigener Rezepte: aus Foto, Screenshot, handschriftlicher Notiz, Kochbuchseite, PDF, Word-Datei, Link oder ganzem Ordner. Neue Rezepte könnt ihr auch direkt beim Kochen zusammen ausarbeiten. Er fragt nach, was fehlt, und speichert erst nach deiner Freigabe. Alles, was er dafür wissen muss, steht in der Anleitung.
 
 Die Vorlage der Anleitung: [agent.md](app/src/main/assets/agent.md)
 
@@ -152,6 +157,15 @@ eine ordentlich gegliederte an.
 Die **Bibliothek** ist der Speicher der App. In „Keto Kochen“ liegen dort von Anfang an 32 Rezepte. Änderst du eins davon, ersetzt deine
 Fassung das Original, und nach dem Löschen deiner Fassung ist es wieder da. Was du nicht brauchst, blendest du über das Menü des Rezepts aus.
 
+### Fotos
+
+In der Rezeptübersicht steht links ein kleines Foto vom fertigen Gericht, groß steht es über dem geöffneten Rezept. Antippen öffnet alle Fotos des Rezepts zum Wischen. Im Kochmodus stehen sie über dem Schritt, zu dem sie gehören. Ohne Foto steht in der Übersicht ein Teller.
+
+- **Eingebaut** sind 15 Fotos zu 10 Gerichten, zum Beispiel Burger-Rolle und Brokkoli-Hähnchen. Für diese gelten immer die Fotos aus der App.
+- **Eigene Fotos** legst du in den Rezeptordner auf dem Handy oder in eine verbundene Cloud: `Bilder/<Name der Rezeptdatei ohne .md>/`. „Bilder“ steht ganz oben im Ordner, auch wenn das Rezept in einem Unterordner liegt. Beispiel: `Bilder/Gemüselasagne/01-zutaten.webp`, `02-schichten.webp` und `03-fertig.webp`. Es gehen `jpg`, `jpeg`, `png` und `webp`.
+- Das Foto mit „fertig“ im Namen kommt in die Übersicht, das mit „zutaten“ vor den ersten Schritt. Für die anderen sucht die App nach dem Namen den passenden Schritt. Ist er nicht eindeutig, steht das Foto nur in der Bildergalerie.
+- Die App verändert keine Fotos. Beim Abgleich kopiert sie sie in deine Clouds, und wenn du ein Rezept löschst, gehen seine Fotos mit.
+
 ### Neue Rezepte
 
 **+** im Reiter Rezepte oder „Teilen“ aus einer anderen App:
@@ -165,6 +179,15 @@ Fassung das Original, und nach dem Löschen deiner Fassung ist es wieder da. Was
 
 Den Text erkennt die App auf dem Handy, ohne Internet. Du prüfst ihn kurz, schlecht lesbare Zeilen nennt sie dir. Danach landet das Rezept als
 MD-Datei im Ordner, in der Cloud oder in beiden. Woher die Modelle stammen, steht in [ocr/README.md](ocr/README.md).
+
+### Fotos
+
+In der Rezeptübersicht steht links ein kleines Foto vom fertigen Gericht, groß steht es über dem geöffneten Rezept. Antippen öffnet alle Fotos des Rezepts zum Wischen. Im Kochmodus stehen sie über dem Schritt, zu dem sie gehören. Ohne Foto steht in der Übersicht ein Teller.
+
+- **Eingebaut** sind 15 Fotos zu 10 Gerichten, zum Beispiel Burger-Rolle und Brokkoli-Hähnchen. Für diese gelten immer die Fotos aus der App.
+- **Eigene Fotos** legst du in den Rezeptordner auf dem Handy oder in eine verbundene Cloud: `Bilder/<Name der Rezeptdatei ohne .md>/`. „Bilder“ steht ganz oben im Ordner, auch wenn das Rezept in einem Unterordner liegt. Beispiel: `Bilder/Gemüselasagne/01-zutaten.webp`, `02-schichten.webp` und `03-fertig.webp`. Es gehen `jpg`, `jpeg`, `png` und `webp`.
+- Das Foto mit „fertig“ im Namen kommt in die Übersicht, das mit „zutaten“ vor den ersten Schritt. Für die anderen sucht die App nach dem Namen den passenden Schritt. Ist er nicht eindeutig, steht das Foto nur in der Bildergalerie.
+- Die App verändert keine Fotos. Beim Abgleich kopiert sie sie in deine Clouds, und wenn du ein Rezept löschst, gehen seine Fotos mit.
 
 ### Texte von einem Agenten
 
@@ -185,7 +208,7 @@ markieren. Die App kopiert sie in den Rezeptordner, Google-Dokumente als PDF. Be
 ## Backup
 
 **Einstellungen › Backup erstellen** sichert in eine ZIP-Datei, **Wiederherstellen** liest sie zurück. Beide Male hakst du ab, worum es geht:
-eigene Rezepte, Einstellungen, Einkaufsliste, Favoriten. Deinstallieren löscht alles, was nur in der App liegt.
+eigene Rezepte samt Fotos, Einstellungen, Einkaufsliste, Favoriten. Deinstallieren löscht alles, was nur in der App liegt, ohne Rezeptordner also auch deine Rezepte und Fotos. In verbundenen Clouds bleiben sie.
 
 ## mailbox.org, Nextcloud und eigener Server
 
@@ -195,17 +218,22 @@ Unter **Einstellungen › Cloud** verbindest du mailbox.org, Nextcloud oder eine
 - **Nextcloud:** Adresse eingeben und im Browser zustimmen. Dein Passwort sieht die App nicht.
 - **Eigener Server:** Adresse, Benutzername und Passwort, am besten ein App-Passwort
 
-Mehrere Clouds dürfen gleichzeitig verbunden sein. Mit „Abgleichen“ bleiben sie auf demselben Stand wie der Rezeptordner. Beim ersten Mal zeigt
-die App alle Dateien vorher an, danach gleicht sie bei jedem Start ab.
+Mehrere Clouds dürfen gleichzeitig verbunden sein. Mit „Abgleichen“ bleiben alle auf demselben Stand. Beim ersten Mal zeigt
+die App alle Dateien vorher an und löscht nichts, danach gleicht sie bei jedem Öffnen ab.
 
-- Neue Dateien werden in beide Richtungen kopiert, Änderungen auf einer Seite übernommen.
+- **Es gilt, was auf dem Handy liegt:** im Rezeptordner, wenn du einen gewählt hast, sonst im Speicher der App. Die Clouds sind Kopien davon. Wählst du später einen Ordner, kopiert die App alles dorthin.
+- **Neues und Geändertes** kommt von überall: Was du oder dein Agent in eine Cloud legt, holt die App aufs Handy und verteilt es an die anderen Clouds. Auch Fotos und Umbenennungen gehen mit. Kopiert werden nur eigene Rezepte und Fotos, nie die mitgelieferten.
+- **Löschen** geht auf dem Handy, in der App oder im Rezeptordner. Dann verschwindet es auch in den Clouds: Nextcloud hebt es noch im Papierkorb auf, andere Server vielleicht nicht. Löschst du etwas nur in einer Cloud, stellt die App es dort wieder her. Fehlt auf dem Handy auf einmal sehr viel, fragt sie vorher nach.
+- **Verschieden geändert:** Haben sich zwei Seiten geändert, bleiben beide Fassungen. Unter „Rezepte“ steht ein Hinweis, und du entscheidest.
+- **Fotos:** Große kopiert die App im WLAN, mit „Jetzt abgleichen“ oder wenn du das Rezept öffnest. Fotos über 10 MB überspringt sie und nennt sie in den Einstellungen.
+- **Ohne Netz** geht alles weiter, der nächste Abgleich holt es nach. Wann zuletzt abgeglichen wurde und was fehlt, steht bei jeder Cloud in den Einstellungen.
+- **Trennen** beendet nur den Abgleich. Auf dem Handy und in der Cloud bleibt alles liegen.
 - Gleiche Namen gelten als dasselbe Rezept (`Feta_Spinat_Muffins.pdf` = „Feta Spinat Muffins“).
-- Gelöscht wird nie. Was auf einer Seite gelöscht wurde, kommt dort nicht zurück.
 - Hat sich ein Rezept in der Cloud oder im Rezeptordner geändert, während es in der App offen ist, warnt sie vor dem Speichern und überschreibt nichts ohne deine Bestätigung.
-- Haben sich beide Seiten geändert, bleiben beide Fassungen, und die App meldet es.
 - Kopiert werden nur Rezepte, also Dateien mit Zutaten. Dateien mit „Einkaufsliste“, „Anleitung“, „Übergabe“, „Readme“, „Agent“
   oder „Muse“ im Namen gelten als Notizen. „Andere Dateien anzeigen“ blendet sie ein, über das Menü eines Rezepts lässt sich jede Datei ausblenden.
 - Liegt ein Rezept als Dokument und als PDF vor, zeigt die App nur die neuere Datei.
+- Unterordner liest die App in jeder Cloud zwei Ebenen tief, außer „Alte Versionen“. Dort kopiert und löscht sie nichts.
 
 ## Picnic
 

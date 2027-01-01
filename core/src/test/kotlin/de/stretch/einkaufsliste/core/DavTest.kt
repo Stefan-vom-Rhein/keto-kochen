@@ -27,7 +27,7 @@ class DavTest {
         val dav = server.open()
         assertEquals("", dav.home())
         assertEquals(listOf("Rezepte"), dav.folders("").map { it.name })
-        val files = dav.documents("Rezepte")
+        val files = dav.files("Rezepte")
         assertEquals(setOf("Käse Spätzle.md", "50% Brot + mehr.md", "Lachs.json"), files.map { it.name }.toSet())
         assertEquals("Brot", dav.download(files.first { it.name.startsWith("50") }).decodeToString())
 
@@ -84,8 +84,8 @@ class DavTest {
         val folder = "${dav.home()}/Rezepte"
         dav.createFolder(folder)
         assertEquals("$folder/Curry.md", dav.uploadNew("Curry.md", "text/markdown", "1".toByteArray(), folder).id)
-        assertEquals("1", dav.download(dav.documents(folder).single()).decodeToString())
-        assertEquals(listOf("Curry.md"), dav.documents("Userstore").map { it.name })
+        assertEquals("1", dav.download(dav.files(folder).single()).decodeToString())
+        assertEquals(listOf("Curry.md"), dav.files("Userstore").map { it.name })
         assertEquals("${server.url}/servlet/webdav.infostore/Userstore/..%20../Rezepte/", dav.url(folder))
         // Auch wer die Adresse bis dorthin selbst eintippt, sieht den Ordner.
         assertEquals(listOf(".. .."), Dav(net, "${server.url}/servlet/webdav.infostore/Userstore/").folders("").map { it.name })
@@ -115,10 +115,10 @@ class DavTest {
             for (n in 1..12) server.folder("Rezepte/$n").file("Rezepte/$n/Curry $n.md", "$n")
             server.oneRequestPerConnection = true
             val dav = Dav(Net(Login("ich", "geheim")), "${server.url}/servlet/webdav.infostore/")
-            assertEquals(12, dav.documents("Rezepte").parallel { dav.download(it) }.size)
+            assertEquals(12, dav.files("Rezepte").parallel { dav.download(it) }.size)
             // Auch gleich nach dem Start, wenn noch keine Anfrage weiß, wie der Server angemeldet werden will
             val start = Dav(Net(Login("ich", "geheim")), "${server.url}/servlet/webdav.infostore/")
-            assertEquals(12, (1..12).toList().parallel(12) { start.documents("Rezepte/$it").size }.sum())
+            assertEquals(12, (1..12).toList().parallel(12) { start.files("Rezepte/$it").size }.sum())
         }
     }
 
@@ -127,16 +127,16 @@ class DavTest {
         val server = fake().folder("Rezepte").file("Rezepte/Curry.md", "1")
         val dav = Dav(Net(Login("ich", "geheim"), saved = true), "${server.url}/dav/")
         server.hiccups.set(2)
-        assertEquals("1", dav.download(dav.documents("Rezepte").single()).decodeToString())
+        assertEquals("1", dav.download(dav.files("Rezepte").single()).decodeToString())
         server.password = "anders"
         server.requests.clear()
-        assertFailsWith<LoginRefused> { dav.documents("Rezepte") }
+        assertFailsWith<LoginRefused> { dav.files("Rezepte") }
         assertEquals(3, server.requests.size)
-        assertEquals(12, (1..12).toList().parallel(12) { assertFailsWith<LoginRefused> { dav.documents("Rezepte") } }.size)
+        assertEquals(12, (1..12).toList().parallel(12) { assertFailsWith<LoginRefused> { dav.files("Rezepte") } }.size)
         assertEquals(15, server.requests.size)
         // Stimmt es wieder, geht es ohne neues Verbinden weiter.
         server.password = "geheim"
-        assertEquals("1", dav.download(dav.documents("Rezepte").single()).decodeToString())
+        assertEquals("1", dav.download(dav.files("Rezepte").single()).decodeToString())
     }
 
     /** Vor dem Speichern sieht die App selbst nach, denn nicht jeder Server prüft ihre Bedingung. */
@@ -146,7 +146,7 @@ class DavTest {
             server.bareTags = bare
             server.refusesConditions = refuses
             val dav = server.open()
-            val old = dav.documents("Rezepte").single()
+            val old = dav.files("Rezepte").single()
             val new = dav.uploadTo(old, "text/markdown", "2".toByteArray())
             assertEquals(new, dav.current(old))
             assertEquals(412, assertFailsWith<HttpException> { dav.uploadTo(old, "text/markdown", "3".toByteArray()) }.status)

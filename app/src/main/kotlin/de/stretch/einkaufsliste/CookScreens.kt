@@ -66,6 +66,8 @@ fun CookingView(model: AppModel, session: CookingSession) {
     val steps = choice.current.steps
     val ingredients = recipe.ingredientsFor(session.servings)
     val page = session.page
+    val photos = remember(session.gallery, steps) { session.gallery?.pages(steps).orEmpty() }
+    val show: @Composable () -> Unit = { session.gallery?.let { g -> photos[page]?.let { StepPhotos(it, recipe) { p -> model.viewing = Viewing(recipe.title, g, p, recipe.text) } } } }
     Column(Modifier.fillMaxSize()) {
         if (steps.isNotEmpty()) LinearProgressIndicator({ page.toFloat() / steps.size }, Modifier.fillMaxWidth())
         key(page) {
@@ -74,12 +76,13 @@ fun CookingView(model: AppModel, session: CookingSession) {
                     val change = { new: Choice ->
                         model.remember(new)
                         // Was sonst schon bereitsteht, bleibt abgehakt. Eine andere Fassung hat eigene Zutaten.
-                        model.cooking = CookingSession(new, session.servings).apply {
+                        model.cooking = CookingSession(new, session.servings, session.gallery).apply {
                             if (new.variant == choice.variant) ready = session.ready.filter { (new.options[it] ?: 0) == (choice.options[it] ?: 0) }.toSet()
                         }
                     }
                     VariantChoice(choice, change)
                     if (!choice.needsVariant) {
+                        show()
                         Heading("Zutaten bereitstellen" + (session.servings?.let { " ($it Pers.)" } ?: ""))
                         ingredients.forEachIndexed { i, ingredient ->
                             fun toggle() { session.ready = if (i in session.ready) session.ready - i else session.ready + i }
@@ -89,7 +92,7 @@ fun CookingView(model: AppModel, session: CookingSession) {
                         }
                         if (steps.isEmpty()) Hint("Dieses Rezept enthält keine Zubereitung.")
                     }
-                } else Step(steps[page - 1], page, steps.size, recipe.title, Cooking.mentioned(steps[page - 1], ingredients).map { it.toString() }) { model.messages += it }
+                } else Step(steps[page - 1], page, steps.size, recipe.title, Cooking.mentioned(steps[page - 1], ingredients).map { it.toString() }, show) { model.messages += it }
             }
         }
         Row(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(12.dp)) {
@@ -103,9 +106,10 @@ fun CookingView(model: AppModel, session: CookingSession) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Step(text: String, number: Int, count: Int, title: String, ingredients: List<String>, onMessage: (String) -> Unit) {
+private fun Step(text: String, number: Int, count: Int, title: String, ingredients: List<String>, photos: @Composable () -> Unit, onMessage: (String) -> Unit) {
     val context = LocalContext.current
     Heading("Schritt $number von $count")
+    photos()
     Column(Modifier.padding(16.dp), Arrangement.spacedBy(24.dp), Alignment.Start) {
         Text(text, style = MaterialTheme.typography.headlineSmall)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

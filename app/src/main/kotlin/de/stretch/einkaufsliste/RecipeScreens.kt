@@ -31,6 +31,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.Hyphens
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import de.stretch.einkaufsliste.core.Choice
@@ -39,10 +41,10 @@ import de.stretch.einkaufsliste.core.Recipe
 import de.stretch.einkaufsliste.core.RecipeDraft
 import de.stretch.einkaufsliste.core.RecipeParser
 import de.stretch.einkaufsliste.core.ShoppingList
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import java.io.File
 
 /** Erst Keto, dann Vegan, dann alles andere, jeweils mit Überschrift. */
 fun LazyListScope.byDiet(recipes: List<RecipeRef>, row: @Composable (RecipeRef) -> Unit) = recipes.groupBy { it.diet }.let { groups ->
@@ -71,9 +73,10 @@ fun RecipesView(model: AppModel) {
     var query by rememberSaveable { mutableStateOf("") }
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilterChip(favorites, { favorites = true; query = "" }, { Text("Favoriten") })
-        tabs.forEach { s -> FilterChip(!favorites && source == s, { favorites = false; chosen = s; query = "" }, { Text(if (s.isCloud && !model.connected(s)) CLOUD else model.label(s)) }) }
+        tabs.forEach { s -> FilterChip(!favorites && source == s, { favorites = false; chosen = s; query = "" }, { Text(if (s.isCloud && !model.connected(s)) CLOUD else if (s == Source.LOCAL) s.label else model.label(s)) }) }
     }
     if (!favorites && !model.connected(source)) return Column(Modifier.verticalScroll(rememberScrollState())) { SourceSettings(model, source) }
+    if (!favorites && source != Source.PICNIC) SyncNotices(model, Modifier.padding(16.dp, 4.dp))
     val online = !favorites && source == Source.PICNIC
     OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(16.dp, 8.dp), singleLine = true,
         placeholder = { Text(if (online) "Bei Picnic suchen" else "Suchen") },
@@ -92,7 +95,7 @@ fun RecipesView(model: AppModel) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
             byDiet(list) { r ->
                 val info = if (favorites) model.label(r.source) else r.info
-                ListItem({ Text(r.title) }, Modifier.clickable { model.open(r) }, supportingContent = if (info.isEmpty()) null else ({ Text(info) }),
+                ListItem({ Text(r.title, style = LocalTextStyle.current.copy(lineBreak = LineBreak.Paragraph, hyphens = Hyphens.Auto)) }, Modifier.clickable { model.open(r) }, leadingContent = { Thumbnail(model.gallery(r)?.cover) }, supportingContent = if (info.isEmpty()) null else ({ Text(info) }),
                     trailingContent = {
                         Row {
                             FavoriteButton(model, r)
@@ -193,14 +196,14 @@ fun RecipeTopBar(model: AppModel, open: OpenRecipe) {
             if (ref != null && model.canHide(ref)) model.isHidden(ref).let {
                 add((if (it) "Wieder einblenden" else if (ref.source == Source.BUILTIN) "Ausblenden" else "Kein Rezept, ausblenden") to { model.setHidden(ref, !it) })
             }
-            if (ref != null && (ref.source.isCloud || ref.source == Source.LIBRARY)) add("Löschen" to { confirm = true })
+            if (ref != null && ref.source != Source.BUILTIN && ref.source != Source.PICNIC) add("Löschen" to { confirm = true })
         })
     }
     if (!confirm || ref == null) return
     if (ref.source == Source.LIBRARY) Confirm(
         if (model.replacesBuiltin(ref)) "Deine Fassung von „${ref.title}“ löschen? Dann steht wieder das ursprüngliche Rezept in der Bibliothek."
         else "„${ref.title}“ aus der Bibliothek löschen?", "Löschen", { confirm = false }) { model.deleteFromLibrary(ref) }
-    else Confirm(model.trashQuestion(ref), "Löschen", { confirm = false }) { model.trash(ref) }
+    else Confirm(model.trashQuestion(ref) + if (model.replacesBuiltin(ref)) " Danach steht wieder das ursprüngliche Rezept in der Bibliothek." else "", "Löschen", { confirm = false }) { model.trash(ref) }
 }
 
 @Composable
@@ -232,6 +235,8 @@ fun RecipeView(model: AppModel, open: OpenRecipe) {
     }
     val ingredients = current.ingredientsFor(servings)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+        val gallery = model.gallery(open.ref, recipe.title)
+        if (gallery != null) item { RecipePhoto(gallery, recipe) { model.viewing = Viewing(recipe.title, gallery, it, recipe.text) } }
         item { VariantChoice(choice, change) }
         fun edit() = item { OutlinedButton({ editing = true }, Modifier.fillMaxWidth().padding(16.dp, 0.dp)) { Text("Rezept bearbeiten") } }
         if (choice.needsVariant) { if (open.editable) edit(); return@LazyColumn }
@@ -255,7 +260,7 @@ fun RecipeView(model: AppModel, open: OpenRecipe) {
             Column(Modifier.padding(16.dp, 16.dp, 16.dp, 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 val chosen = ingredients.filterIndexed { i, _ -> i !in excluded }
                 Button({ model.addIngredients(chosen, choice.title, open.slot); model.opened = null }, Modifier.fillMaxWidth(), enabled = chosen.isNotEmpty()) { Text("Auf die Einkaufsliste") }
-                OutlinedButton({ model.cook(choice, servings) }, Modifier.fillMaxWidth()) { Text("Kochen") }
+                OutlinedButton({ model.cook(choice, servings, model.gallery(open.ref, recipe.title)) }, Modifier.fillMaxWidth()) { Text("Kochen") }
             }
         }
         if (open.editable) edit()

@@ -45,7 +45,9 @@ import java.io.File
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w400dp-h800dp-xhdpi")
 class RecipeTest {
-    @get:Rule val ui = createAndroidComposeRule<MainActivity>()
+    // Vor der App, denn die merkt sich beim Start, welcher Tag heute ist.
+    @get:Rule(order = 0) val clock = Clock()
+    @get:Rule(order = 1) val ui = createAndroidComposeRule<MainActivity>()
     private lateinit var model: AppModel
     // Die ViewModel-Fabrik ist statisch und behält die Application des ersten Tests.
     private val app get() = model.getApplication<Application>()
@@ -189,6 +191,12 @@ class RecipeTest {
         assertEquals(setOf("Curry", "Gulasch"), de.stretch.einkaufsliste.core.ShoppingList.due(Store(app).loadItems()).keys)
         ui.runOnUiThread { model.clear() }
         assertEquals(emptyList<String>(), names())
+    }
+
+    /** Zwischen 0 und 2 Uhr hat nach UTC der neue Tag noch nicht begonnen. */
+    @Test fun faelligkeitNachMitternacht() {
+        assertEquals(0, java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY))
+        faelligkeit()
     }
 
     @Test fun zeitraumDerListe() {

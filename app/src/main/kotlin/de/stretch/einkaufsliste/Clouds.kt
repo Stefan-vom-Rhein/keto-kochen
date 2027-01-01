@@ -77,7 +77,7 @@ val CloudFile.isText get() = name.substringAfterLast('.').lowercase() in setOf("
 /** Die verbundenen Clouds: Zugänge, gewählte Ordner und was darin zuletzt lag. */
 class Clouds(private val store: Store, private val local: LocalRecipes, private val google: suspend () -> GoogleDocs) {
     /** Dateien eines Ordners mit ihrem Inhalt; was sich nicht lesen ließ, fehlt in [read]. */
-    private class Content(val files: List<CloudFile>, val read: Map<String, RecipeFile>)
+    private class Content(val files: List<CloudFile>, val read: Map<String, RecipeFile>, val pictures: List<CloudFile>)
 
     private var accounts by mutableStateOf(sources.filter { it.isCloud }.mapNotNull { s -> store.account(s)?.let { s to it } }.toMap())
     private var contents by mutableStateOf(emptyMap<Source, Content>())
@@ -88,6 +88,8 @@ class Clouds(private val store: Store, private val local: LocalRecipes, private 
     /** Ohne gewählten Ordner bleibt außen vor, was sonst noch in der Cloud liegt. */
     val connected: List<Source> get() = sources.filter { accounts[it]?.folder != null }
     fun files(source: Source): List<CloudFile> = contents[source]?.files.orEmpty()
+    /** Dazu die Fotos */
+    fun all(source: Source): List<CloudFile> = contents[source]?.let { it.files + it.pictures }.orEmpty()
     fun recipes(source: Source): Map<String, RecipeFile> = contents[source]?.read.orEmpty()
     /** Aus einem Termin verlinkte Google-Dokumente liegen nicht unbedingt im gewählten Ordner. */
     fun file(ref: RecipeRef): CloudFile = files(ref.source).firstOrNull { it.id == ref.id } ?: CloudFile(ref.id, ref.title)
@@ -105,8 +107,10 @@ class Clouds(private val store: Store, private val local: LocalRecipes, private 
         store.saveTexts(source, emptyMap())
     }
 
+    suspend fun cloud(source: Source): Cloud = if (source == Source.GOOGLE) google() else server(source)
+
     suspend fun <T> open(source: Source, block: (Cloud) -> T): T {
-        val cloud = if (source == Source.GOOGLE) google() else server(source)
+        val cloud = cloud(source)
         return withContext(Dispatchers.IO) { block(cloud) }
     }
 
@@ -128,7 +132,7 @@ class Clouds(private val store: Store, private val local: LocalRecipes, private 
         val folder = account.folder ?: return
         val before = recipes(source)
         val new = open(source) { cloud ->
-            val files = cloud.documents(folder)
+            val (pictures, files) = cloud.files(folder).partition { it.isPicture }
             val names = files.associateBy { it.id }
             val known = before.ifEmpty { store.loadTexts(source).mapNotNull { (id, t) -> names[id]?.let { id to RecipeFile(it.name, t.modified, RecipeParser.parse(it.title(), t.text), t.version) } }.toMap() }
             val read = files.parallel { f ->
@@ -139,7 +143,7 @@ class Clouds(private val store: Store, private val local: LocalRecipes, private 
                 text?.let { runCatching { f.id to RecipeFile(f.name, f.modified, parse(f, it), f.version) }.getOrNull() }
             }.filterNotNull().toMap()
             store.saveTexts(source, read.mapValues { (_, r) -> CloudText(r.modified, if (r.fileName.substringAfterLast('.').lowercase() in setOf("json", "html", "htm")) r.recipe.toMarkdown() else r.recipe.text, r.version) })
-            Content(files, read)
+            Content(files, read, pictures)
         }
         // Inzwischen getrennt oder anderer Ordner
         if (accounts[source] == account) contents = contents + (source to new)
@@ -161,10 +165,14 @@ class Clouds(private val store: Store, private val local: LocalRecipes, private 
 
     /** Beim nächsten Laden neu lesen, auch wenn der Server die Änderung noch nicht meldet */
     fun forget(id: String) {
-        contents = contents.mapValues { (_, c) -> if (id in c.read) Content(c.files, c.read.mapValues { (i, r) -> if (i == id) RecipeFile(r.fileName, -1, r.recipe) else r }) else c }
+        contents = contents.mapValues { (_, c) -> if (id in c.read) Content(c.files, c.read.mapValues { (i, r) -> if (i == id) RecipeFile(r.fileName, -1, r.recipe) else r }, c.pictures) else c }
+    }
+
+    fun keepPictures(source: Source, pictures: List<CloudFile>) {
+        contents = contents.mapValues { (s, c) -> if (s == source) Content(c.files, c.read, pictures) else c }
     }
 
     fun remove(ref: RecipeRef) {
-        contents = contents.mapValues { (s, c) -> if (s == ref.source) Content(c.files.filter { it.id != ref.id }, c.read - ref.id) else c }
+        contents = contents.mapValues { (s, c) -> if (s == ref.source) Content(c.files.filter { it.id != ref.id }, c.read - ref.id, c.pictures) else c }
     }
 }

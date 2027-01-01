@@ -14,7 +14,7 @@ object AgentGuide {
             "(`ü` = `%C3%BC`, Leerzeichen = `%20`). Benutzername und App-Passwort bekommst du gesondert, sie stehen nicht in dieser Datei.")
 
     fun local(folder: String) = Place("Handy, Ordner „$folder“",
-        "Läufst du auf dem Handy oder auf einem Gerät, das diesen Ordner abgleicht, speichere die Datei direkt im Ordner „$folder“. " +
+        "Läufst du auf dem Handy oder hast Zugriff auf diesen Ordner, speichere die Datei direkt im Ordner „$folder“. " +
             "Fehlt dir der Zugriff, bitte deinen Nutzer, dir genau diesen Ordner freizugeben, unter GrapheneOS über „Storage Scopes“ in den App-Einstellungen.")
 
     /** Geht immer, auch wenn der Agent nirgends schreiben darf. */

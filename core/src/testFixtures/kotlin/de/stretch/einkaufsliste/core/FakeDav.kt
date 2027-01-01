@@ -33,6 +33,8 @@ class FakeDav(private val base: String = "/dav", private val https: SSLContext? 
     /** Kennungen ohne Anführungszeichen (wie Open-Xchange) */
     var bareTags = false
     var digest = false
+    /** Nicht jeder Server kann umbenennen. */
+    var canMove = true
     var password = "geheim"
     /** Weitere Adressen: Methode, Pfad und Inhalt der Anfrage → Status und Antwort */
     var extra: (String, String, String) -> Pair<Int, String>? = { _, _, _ -> null }
@@ -48,6 +50,7 @@ class FakeDav(private val base: String = "/dav", private val https: SSLContext? 
 
     fun stop() { server.stop(0); pool.shutdownNow() }
     fun folder(path: String) = apply { entries[path] = Entry(null) }
+    fun file(path: String, bytes: ByteArray, changed: Long = 1_790_000_000) = apply { entries[path] = Entry(bytes, changed) }
     fun file(path: String, text: String, changed: Long = 1_790_000_000) = apply { entries[path] = Entry(text.toByteArray(), changed) }
     private fun tag(e: Entry) = "${e.bytes.contentHashCode()}-${e.changed}".let { if (bareTags) it else "\"$it\"" }
 
@@ -96,7 +99,15 @@ class FakeDav(private val base: String = "/dav", private val https: SSLContext? 
                 entries[key] = Entry(body, (entry?.changed ?: 1_790_000_000) + 1)
                 send(if (entry == null) 201 else 204)
             }
-            "DELETE" -> if (entries.remove(key) == null) send(404) else send(204)
+            "DELETE" -> if (entries.remove(key) == null) send(404) else { entries.keys.removeAll { it.startsWith("$key/") }; send(204) }
+            "MOVE" -> {
+                val target = URLDecoder.decode(java.net.URI(x.requestHeaders.getFirst("Destination")).rawPath.replace("+", "%2B"), "UTF-8").removePrefix(base).trim('/')
+                if (entry == null) return send(404)
+                if (!canMove) return send(405)
+                if (target in entries) return send(412)
+                entries.filterKeys { it == key || it.startsWith("$key/") }.toList().forEach { (k, e) -> entries.remove(k); entries[target + k.removePrefix(key)] = e }
+                send(201)
+            }
             "MKCOL" -> { entries[key] = Entry(null); send(201) }
             else -> send(405)
         }

@@ -27,18 +27,22 @@ object Backup {
         val created: Long = 0,
         /** Die übernommenen Termine, wie sie dabei aussahen; leer in Backups aus älteren Versionen */
         val events: List<TakenEvent> = emptyList(),
+        /** Eigene Fotos zu den Rezepten: Rezeptname/Datei → Inhalt */
+        val pictures: Map<String, () -> ByteArray> = emptyMap(),
     ) {
         val parts get() = Part.entries.filter { when (it) { Part.RECIPES -> recipes; Part.SETTINGS -> settings; Part.LIST -> items; Part.FAVORITES -> favorites } != null }.toSet()
     }
 
     private const val HEAD = "backup.json"
     private const val FOLDER = "rezepte/"
+    private const val PICTURES = "fotos/"
     private const val LIMIT = 50 shl 20
 
     fun write(output: OutputStream, content: Content) = ZipOutputStream(output).use { zip ->
         fun entry(name: String, bytes: ByteArray) { zip.putNextEntry(ZipEntry(name)); zip.write(bytes); zip.closeEntry() }
         entry(HEAD, JSONObject().put("art", "einkaufsliste").put("version", 1).put("erstellt", content.created).toString().toByteArray())
         content.recipes?.let { all -> entry("rezepte.json", JSONArray(all.keys).toString().toByteArray()); all.forEach { (name, bytes) -> entry(FOLDER + name, bytes()) } }
+        content.pictures.forEach { (name, bytes) -> entry(PICTURES + name, bytes()) }
         content.settings?.let { entry("einstellungen.json", it.toString().toByteArray()) }
         content.items?.let { entry("einkaufsliste.json", JSONObject().put("posten", ShoppingList.toJson(it)).put("kochtage", JSONObject(ShoppingList.due(it))).put("termine", JSONArray(content.imported)).put("uebernommen", TakenEvent.toJson(content.events)).toString().toByteArray()) }
         content.favorites?.let { entry("favoriten.json", JSONArray(it).toString().toByteArray()) }
@@ -76,6 +80,10 @@ object Backup {
                 favorites = json("favoriten.json")?.let { JSONArray(it).items().map { i -> i.toString() }.toSet() },
                 created = head.optLong("erstellt"),
                 events = list?.optJSONArray("uebernommen")?.let { TakenEvent.fromJson(it) }.orEmpty(),
+                // Genau ein Ordner und ein Foto darin, sonst nichts
+                pictures = names.filter { it.startsWith(PICTURES) }.associateBy { it.removePrefix(PICTURES) }
+                    .filterKeys { name -> name.split('/').let { it.size == 2 && it.none { part -> part.isBlank() || part.startsWith(".") || '\\' in part } } && Sync.isPicture("${Pictures.FOLDER}/${name.substringBefore('/')}", name.substringAfter('/')) }
+                    .mapValues { (_, name) -> { bytes(file, name) ?: throw IOException("Backup ist beschädigt") } },
             )
         } catch (e: org.json.JSONException) {
             throw IOException("Backup ist beschädigt")

@@ -1,0 +1,6 @@
+Recipes with photos
+• Photos of the finished dish in the recipe list and above the recipe, starting with 9 dishes
+• Tap a photo to swipe through all photos of a recipe
+• In cooking mode, photos appear at the matching step
+• Your own photos are read from the folder "Bilder" inside your recipe folder
+• The app now runs on 64-bit phones only

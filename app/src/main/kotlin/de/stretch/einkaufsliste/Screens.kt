@@ -79,6 +79,7 @@ fun AppScreen(model: AppModel) {
     val found = model.found
     val cooking = model.cooking
     val plan = model.plan
+    val tidy = model.tidy
     val review = model.reviews.firstOrNull()
     val collected = model.collected
     val edited = collected.firstOrNull { it.id == model.editing }
@@ -92,6 +93,7 @@ fun AppScreen(model: AppModel) {
         cooking != null -> ({ model.cooking = null })
         open != null -> ({ model.opened = null })
         plan != null -> ({ if (model.planChanges().isEmpty) model.closePlan() else discard = true })
+        tidy != null -> ({ model.closeTidy() })
         tab != Tab.LIST -> ({ tab = Tab.LIST })
         else -> null
     }
@@ -101,7 +103,7 @@ fun AppScreen(model: AppModel) {
 
     Scaffold(
         // Beim Kochen, Prüfen und Planen über den Knöpfen, damit "Weiter" und "Speichern" frei bleiben.
-        snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = if (cooking != null || review != null || collected.isNotEmpty()) 96.dp else if (plan != null && open == null && found == null) 120.dp else 0.dp)) },
+        snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = if (cooking != null || review != null || collected.isNotEmpty()) 96.dp else if (plan != null && open == null && found == null) 120.dp else if (tidy != null && open == null) 80.dp else 0.dp)) },
         topBar = {
             when {
                 review != null -> Bar("Rezept prüfen" + if (model.reviews.size > 1) " (noch ${model.reviews.size - 1})" else "", back)
@@ -111,6 +113,7 @@ fun AppScreen(model: AppModel) {
                 cooking != null -> Bar(if (cooking.choice.needsVariant) cooking.recipe.title else cooking.choice.title, back)
                 open != null -> RecipeTopBar(model, open)
                 plan != null -> Bar("Woche planen", back)
+                tidy != null -> Bar("Doppelte Rezepte", back)
                 tab == Tab.LIST -> ListTopBar(model) { tab = Tab.SETTINGS }
                 tab == Tab.SETTINGS -> Bar(tab.label, back)
                 else -> Bar(tab.label) {
@@ -121,7 +124,7 @@ fun AppScreen(model: AppModel) {
             }
         },
         bottomBar = {
-            if (open == null && found == null && review == null && collected.isEmpty() && cooking == null && plan == null) NavigationBar {
+            if (open == null && found == null && review == null && collected.isEmpty() && cooking == null && plan == null && tidy == null) NavigationBar {
                 (Tab.entries - Tab.SETTINGS).forEach { t -> NavigationBarItem(tab == t, { tab = t }, { Icon(t.icon, null) }, label = { Text(t.label) }) }
             }
         },
@@ -138,6 +141,7 @@ fun AppScreen(model: AppModel) {
                 open != null -> key(open) { RecipeView(model, open) }
                 // Nach einem geöffneten Rezept geht es an derselben Stelle weiter.
                 plan != null -> tabs.SaveableStateProvider(PLAN) { PlanView(model, plan) }
+                tidy != null -> TidyView(model, tidy)
                 else -> tabs.SaveableStateProvider(tab) {
                     when (tab) {
                         Tab.LIST -> ListView(model) { model.chooseDays(model.listDays); tab = Tab.CALENDAR }
@@ -154,6 +158,7 @@ fun AppScreen(model: AppModel) {
         when { review != null -> model.dropReview(); collected.isNotEmpty() -> model.dropCollected(); else -> model.closePlan() }
     }
     model.choosing?.let { ChoiceDialog(model, it) }
+    model.viewing?.let { v -> PhotoGallery(v) { model.viewing = null } }
     model.restoring?.let { RestoreDialog(model, it) }
     CloudDialogs(model)
 }

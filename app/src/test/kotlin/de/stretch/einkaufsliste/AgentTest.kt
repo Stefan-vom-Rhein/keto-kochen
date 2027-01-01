@@ -36,7 +36,7 @@ import java.io.File
 /** Die Vorlage, von Hand ausgefüllt. [place] null: Es ist kein Ort angehakt. */
 private fun filled(app: Application, calendar: String, place: String?): String {
     val chat = "Schreibe das Rezept vollständig als Text in den Chat, genau im Format oben und ohne Einleitung. Dein Nutzer teilt den Text auf dem Handy mit der App, sie prüft und speichert ihn."
-    val local = "Läufst du auf dem Handy oder auf einem Gerät, das diesen Ordner abgleicht, speichere die Datei direkt im Ordner „wurzel“. Fehlt dir der Zugriff, bitte deinen Nutzer, " +
+    val local = "Läufst du auf dem Handy oder hast Zugriff auf diesen Ordner, speichere die Datei direkt im Ordner „wurzel“. Fehlt dir der Zugriff, bitte deinen Nutzer, " +
         "dir genau diesen Ordner freizugeben, unter GrapheneOS über „Storage Scopes“ in den App-Einstellungen."
     return File("src/main/assets/agent.md").readText().replace("{APP}", app.getString(R.string.app_name)).replace("{KALENDER}", "„$calendar“").replace("{ABLAGE}", place ?: "als Text im Chat")
         .replace("{WEGE}", if (place == null) "- **Als Text im Chat:** $chat" else "- **$place:** $local\n- **Kommst du dort nicht heran:** $chat")

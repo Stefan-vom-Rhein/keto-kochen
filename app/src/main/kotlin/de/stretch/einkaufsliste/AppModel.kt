@@ -6,6 +6,7 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.database.ContentObserver
+import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -30,8 +31,10 @@ import de.stretch.einkaufsliste.core.CloudServer
 import de.stretch.einkaufsliste.core.Dav
 import de.stretch.einkaufsliste.core.Diet
 import de.stretch.einkaufsliste.core.Dish
+import de.stretch.einkaufsliste.core.Duplicates
 import de.stretch.einkaufsliste.core.Errand
 import de.stretch.einkaufsliste.core.FoundRecipe
+import de.stretch.einkaufsliste.core.Gallery
 import de.stretch.einkaufsliste.core.GoogleDocs
 import de.stretch.einkaufsliste.core.HttpException
 import de.stretch.einkaufsliste.core.Ingredient
@@ -39,10 +42,13 @@ import de.stretch.einkaufsliste.core.IngredientParser
 import de.stretch.einkaufsliste.core.Login
 import de.stretch.einkaufsliste.core.LoginRefused
 import de.stretch.einkaufsliste.core.MealPlan
+import de.stretch.einkaufsliste.core.Mirror
 import de.stretch.einkaufsliste.core.Net
 import de.stretch.einkaufsliste.core.Nextcloud
 import de.stretch.einkaufsliste.core.Picnic
 import de.stretch.einkaufsliste.core.PicnicRecipe
+import de.stretch.einkaufsliste.core.Picture
+import de.stretch.einkaufsliste.core.Pictures
 import de.stretch.einkaufsliste.core.PlanDay
 import de.stretch.einkaufsliste.core.Planner
 import de.stretch.einkaufsliste.core.Purchase
@@ -61,6 +67,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -74,7 +81,6 @@ import java.io.IOException
 import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
-import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.time.Instant
 import java.time.LocalDate
@@ -120,13 +126,16 @@ data class OpenRecipe(val ref: RecipeRef?, val recipe: Recipe, val editable: Boo
 class Overwriting(val open: OpenRecipe, val text: String, val question: String, val button: String, val now: CloudFile?)
 
 /** [servings] null: so viele, wie im Rezept stehen */
-data class CookingSession(val choice: Choice, val servings: Int?) {
+data class CookingSession(val choice: Choice, val servings: Int?, val gallery: Gallery? = null) {
     val recipe get() = choice.recipe
     /** 0: Zutaten bereitstellen, danach ein Schritt pro Seite */
     var page by mutableIntStateOf(0)
     /** Zutaten, die schon bereitstehen */
     var ready by mutableStateOf(emptySet<Int>())
 }
+
+/** Die Fotos eines Rezepts groß, beginnend bei [start]; [text]: das Rezept, aus dem die Umlaute der Unterschriften kommen */
+class Viewing(val title: String, val gallery: Gallery, val start: Picture, val text: String)
 
 /** Vor dem Übernehmen ist noch zu wählen: eine Fassung oder bei "Parmesan oder Bergkäse" eine Zutat. */
 class Choosing(val choices: List<Choice>, val servings: List<Int?>, val done: (List<Choice>) -> Unit)
@@ -231,6 +240,8 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
     private var today by mutableStateOf(today())
 
     fun onStart() {
+        // Die App bleibt oft tagelang im Speicher, da zählt jedes Öffnen.
+        if (syncing.isNotEmpty() && busy == 0 && System.currentTimeMillis() - lastSync > SYNC_AGAIN) refreshAll()
         if (today == today()) return
         today = today()
         planned = planned.map { if (it.event.begin < today) it.copy(selected = false) else it }
@@ -372,6 +383,16 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
     var found by mutableStateOf<Found?>(null)
     private var builtin by mutableStateOf(emptyList<RecipeFile>())
     private var localRecipes by mutableStateOf(emptyList<LocalRecipe>())
+    /** Alles, was im Hauptstand liegt, auch was kein Rezept ist oder sich nicht lesen lässt */
+    private var masterFiles = emptyList<LocalRecipes.Entry>()
+    /** Der Hauptstand: der Rezeptordner, sonst der Speicher der App. Alle abgeglichenen Clouds sind Kopien davon. */
+    private val root: Uri get() = folder ?: Uri.fromFile(store.ownFolder)
+    /** Ohne Rezeptordner gibt es ihn erst, wenn eine Cloud abgeglichen wird; bis dahin genügt die Bibliothek. */
+    private val hasMaster get() = folder != null || syncing.isNotEmpty() || store.ownFolder.exists()
+    /** Rezepte im Speicher der App gehören für den Nutzer zur Bibliothek. */
+    private val inApp get() = folder == null && hasMaster
+    /** Fotos aus dem Hauptstand, nach dem Ordner ihres Rezepts */
+    private var pictures by mutableStateOf(emptyMap<String, List<Picture>>())
     private val clouds = Clouds(store, local) { withGoogle(false) { it } }
     private var hidden by mutableStateOf(store.hidden)
     private var picnicSaved by mutableStateOf(emptyList<PicnicRecipe>())
@@ -389,7 +410,7 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
     /** [all] zeigt auch Dateien, die nicht als Rezept erkannt oder ausgeblendet wurden. */
     private fun candidates(source: Source, all: Boolean = false): List<Candidate> = when (source) {
         // Ein eigenes Rezept der Bibliothek steht an der Stelle des mitgelieferten mit demselben Namen.
-        Source.BUILTIN -> library.map { it.file.titleKey }.toSet().let { own -> builtin.filter { it.titleKey !in own && (all || hideKey(source, it.fileName) !in hidden) } }
+        Source.BUILTIN -> (library.map { it.file.titleKey } + if (inApp || syncing.isNotEmpty()) localRecipes.map { it.titleKey } else emptyList()).toSet().let { own -> builtin.filter { it.titleKey !in own && (all || hideKey(source, it.fileName) !in hidden) } }
             .map { candidate(source, it.fileName, it) }
         Source.LIBRARY -> library.map { candidate(source, it.id, it.file) }
         Source.LOCAL -> localRecipes.filter { all || isShown(it) }.newest(all, { it.key }) { it.modified }.map { candidate(source, it.uri.toString(), it) }
@@ -406,7 +427,7 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
     fun recipes(source: Source, all: Boolean = false): List<RecipeRef> =
         // Suchtreffer stehen in der Reihenfolge von Picnic.
         picnicFound?.takeIf { source == Source.PICNIC }?.map { it.ref() }
-            ?: (if (source == Source.LIBRARY) listOf(source, Source.BUILTIN) else listOf(source)).flatMap { candidates(it, all) }.map { it.ref }.sortedWith(RecipeRef.order)
+            ?: (if (source == Source.LIBRARY) listOfNotNull(source, Source.BUILTIN, Source.LOCAL.takeIf { inApp }) else listOf(source)).flatMap { candidates(it, all) }.map { it.ref }.sortedWith(RecipeRef.order)
 
     /** Liegt ein Rezept als Dokument und als PDF vor, zählt die neuere Datei. */
     private fun <T> List<T>.newest(all: Boolean, key: (T) -> String, modified: (T) -> Long): List<T> =
@@ -420,6 +441,26 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
     }
 
     private fun fileName(ref: RecipeRef) = if (ref.source == Source.LIBRARY) null else file(ref)?.fileName ?: clouds.files(ref.source).firstOrNull { it.id == ref.id }?.name
+
+    /**
+     * Fotos zu einem Rezept. Was die App mitbringt, geht vor; der Ordner „Bilder“ ist für alle anderen Rezepte, auch für die in der Bibliothek.
+     * Große Fotos, die erst in der Cloud liegen, stehen schon an ihrem Platz, als Vorschau oder mit dem Teller.
+     * Der Name muss genau passen, sonst bekäme der Thunfisch-Auflauf die Fotos vom Thunfisch-Rahm.
+     */
+    fun gallery(ref: RecipeRef?, title: String = ref?.title.orEmpty()): Gallery? {
+        if (ref?.source == Source.PICNIC) return null
+        val name = photoFolder(ref, title)
+        Pictures.builtin(listOf(name, title)) { Photos.ASSET + it }?.let { return it }
+        fun Map<String, List<Picture>>.of() = this[name] ?: filterKeys { Sync.key(it) == Sync.key(name) }.values.singleOrNull().orEmpty()
+        val here = pictures.of()
+        return Pictures.own(here + waiting.of().filter { w -> here.none { it.file.equals(w.file, true) } })
+    }
+
+    private fun photoFolder(ref: RecipeRef?, title: String) = ref?.let(::fileName)?.let(::base) ?: title
+    /** Der Dateiname ohne Endung; Google-Dokumente haben keine. */
+    private fun base(file: String) = if (file.substringAfterLast('.', "").lowercase() in Sync.types) file.substringBeforeLast('.') else file
+
+    var viewing by mutableStateOf<Viewing?>(null)
 
     /** Ein Google-Dokument verliert beim Speichern seine Formatierung, eine Textdatei nicht. */
     fun isDocument(ref: RecipeRef) = ref.source == Source.GOOGLE && clouds.file(ref).isDoc
@@ -493,11 +534,77 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
 
     fun chooseFolder(uri: Uri) {
         app.contentResolver.takePersistableUriPermission(uri, WRITE)
-        store.folder = uri
-        folder = uri
-        localRecipes = emptyList()
         syncing.forEach { stopSync(it) }
-        work { reload(setOf(Source.LOCAL)); offerSync(clouds.connected) }
+        work {
+            syncLock.withLock {
+                photoJob?.cancelAndJoin()
+                val first = folder == null
+                store.folder = uri
+                folder = uri
+                localRecipes = emptyList()
+                masterFiles = emptyList()
+                pictures = emptyMap()
+                if (first) { moveIn(); adopt() }
+            }
+            reload(setOf(Source.LOCAL))
+            offerSync(clouds.connected)
+        }
+    }
+
+    /** Der erste Rezeptordner übernimmt den Hauptstand aus der App. Erst wenn eine Datei dort vollständig angekommen ist, geht sie hier weg. */
+    private suspend fun moveIn() {
+        val from = Uri.fromFile(store.ownFolder)
+        load(Source.LOCAL)
+        val failed = mutableListOf<String>()
+        var moved = 0
+        val left = mutableListOf<LibraryRecipe>()
+        io {
+            val there = masterFiles.associateBy { Sync.Entry(it.uri.toString(), it.name, it.modified, path = it.dir).key }
+            for (f in if (store.ownFolder.exists()) local.files(from) else emptyList()) try {
+                val bytes = local.bytes(f.uri)
+                val entry = Sync.Entry(f.uri.toString(), f.name, f.modified, path = f.dir)
+                val old = there[entry.key]
+                when {
+                    old != null && local.bytes(old.uri).contentEquals(bytes) -> Unit
+                    // Im Ordner liegt eine andere Fassung: Beide bleiben, und der Nutzer entscheidet.
+                    old != null && entry.extension == "md" -> left += LibraryRecipe(UUID.randomUUID().toString(), titled(bytes.decodeToString(), f.name.substringBeforeLast('.')))
+                    else -> {
+                        val name = if (old == null) f.name else "${f.name.substringBeforeLast('.')} (App).${f.name.substringAfterLast('.')}"
+                        if (!local.bytes(local.createIn(root, f.dir, name, bytes)).contentEquals(bytes)) throw IOException("unvollständig")
+                        moved++
+                    }
+                }
+                if (left.isEmpty()) local.delete(f.uri)
+            } catch (e: Exception) { failed += f.name }
+        }
+        if (left.isNotEmpty()) updateLibrary(library + left)
+        // Was jetzt in der Bibliothek oder im Ordner steht, braucht der Speicher der App nicht mehr.
+        if (failed.isEmpty()) io { store.ownFolder.deleteRecursively() } else messages += "Nicht in den Rezeptordner kopiert: ${failed.joinToString()}"
+        load(Source.LOCAL)
+        if (moved > 0) messages += "${count(moved, "Datei", "Dateien")} aus der App in den Rezeptordner kopiert."
+    }
+
+    /**
+     * Eigene Rezepte der Bibliothek kommen als MD-Datei in den Hauptstand und von dort in alle Clouds; danach gibt es sie nur noch dort.
+     * Heißt dort schon eines so und steht etwas anderes darin, bleibt es in der Bibliothek, bis der Nutzer entscheidet. Liefert, wie viele neu sind.
+     */
+    private suspend fun adopt(): Int {
+        if (library.isEmpty()) { doubled = emptySet(); return 0 }
+        val left = mutableListOf<LibraryRecipe>()
+        val seen = mutableSetOf<String>()
+        var new = 0
+        for (r in library) {
+            val same = localRecipes.filter { it.key == r.file.titleKey || it.titleKey == r.file.titleKey }
+            when {
+                same.any { it.recipe.text.trim() == r.recipe.text.trim() } -> Unit
+                same.isNotEmpty() || !seen.add(r.file.titleKey) -> left += r
+                else -> try { io { local.create(root, r.recipe.title, r.text) }; new++ } catch (e: IOException) { left += r; messages += "„${r.recipe.title}“ ließ sich nicht ablegen." }
+            }
+        }
+        if (left.size < library.size) updateLibrary(left)
+        doubled = left.map { it.id }.toSet()
+        if (new > 0) load(Source.LOCAL)
+        return new
     }
 
     fun refresh(source: Source) = work { load(source); rematch() }
@@ -506,7 +613,7 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
     private var unreadable = emptyList<String>()
 
     private suspend fun load(source: Source) {
-        if (!connected(source)) return
+        if (if (source == Source.LOCAL) !hasMaster else !connected(source)) return
         when (source) {
             Source.BUILTIN, Source.LIBRARY -> if (builtin.isEmpty()) builtin = io {
                 app.assets.list(BUILTIN).orEmpty().map { name -> RecipeFile(name, 0, local.parse(name, app.assets.open("$BUILTIN/$name").use { it.readBytes() })) }
@@ -514,7 +621,10 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
             Source.LOCAL -> {
                 val failed = mutableListOf<String>()
                 try {
-                    localRecipes = io { local.load(folder!!, localRecipes) { failed += it } }
+                    val files = io { if (folder == null) store.ownFolder.mkdirs(); local.files(root, Sync::isArchive) }
+                    localRecipes = io { local.load(files, localRecipes) { failed += it } }
+                    masterFiles = files
+                    pictures = local.pictures(files)
                 } catch (e: SecurityException) {
                     throw IOException("Kein Zugriff auf den Rezeptordner mehr. Bitte neu auswählen.")
                 }
@@ -531,7 +641,7 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
 
     /** Lädt alle verbundenen Quellen; ein Fehler in einer hält die anderen nicht auf. */
     fun refreshAll() {
-        (sources - syncing - (if (syncing.isEmpty()) emptySet() else setOf(Source.LOCAL))).filter { connected(it) }.forEach { refresh(it) }
+        (sources - syncing - (if (syncing.isEmpty()) emptySet() else setOf(Source.LOCAL))).filter { connected(it) || it == Source.LOCAL && hasMaster }.forEach { refresh(it) }
         if (syncing.isNotEmpty()) work { syncAll() }
     }
 
@@ -549,7 +659,7 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
     private fun addTexts(texts: List<String>) {
         val known = library.map { it.text }.toSet()
         updateLibrary(library + texts.filter { it !in known }.map { LibraryRecipe(UUID.randomUUID().toString(), it) })
-        work { rematch() }
+        work { reload(setOf(Source.LIBRARY)) }
     }
 
     /** Sucht Rezepte in einem geteilten oder eingefügten Text. */
@@ -598,7 +708,7 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
     }
 
     /** Steht diese eigene Fassung an der Stelle eines mitgelieferten Rezepts, ist es nach dem Löschen wieder da. */
-    fun replacesBuiltin(ref: RecipeRef) = ref.source == Source.LIBRARY && builtin.any { it.titleKey == Sync.key(ref.title) && hideKey(Source.BUILTIN, it.fileName) !in hidden }
+    fun replacesBuiltin(ref: RecipeRef) = (ref.source == Source.LIBRARY || ref.source == Source.LOCAL && inApp) && builtin.any { it.titleKey == Sync.key(ref.title) && hideKey(Source.BUILTIN, it.fileName) !in hidden }
 
     fun deleteFromLibrary(ref: RecipeRef) {
         updateLibrary(library.filter { it.id != ref.id })
@@ -609,7 +719,10 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
     fun open(ref: RecipeRef) = work { show(fetch(ref)) }
 
     /** Nennt [variant] keine Fassung, fragt die Rezeptseite zuerst danach. */
-    private fun show(open: OpenRecipe, variant: String? = null) { opened = open.apply { choice = choiceOf(recipe, variant) } }
+    private fun show(open: OpenRecipe, variant: String? = null) {
+        opened = open.apply { choice = choiceOf(recipe, variant) }
+        fetchPhotos(photoFolder(open.ref, open.recipe.title))
+    }
 
     /** Das gespeicherte Rezept zu einem Gericht und die Fassung, die es nennt; [exact]: nur, wenn es genauso heißt */
     private fun recipeFor(dish: String, exact: Boolean = false): Planner.Match<RecipeRef>? {
@@ -655,7 +768,12 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
     /** [confirmed]: Der Nutzer hat die Warnung gesehen. Überschrieben wird nur, was er dabei gesehen hat; ändert es sich noch einmal, fragt die App noch einmal. */
     fun saveRecipe(open: OpenRecipe, text: String, confirmed: Overwriting? = null) = work {
         overwriting = null
+        // Mit Abgleich gilt der Hauptstand: Wer in einer Cloud-Kopie ändert, ändert dort dasselbe Rezept, und von da geht es an alle.
+        val twin = open.ref?.takeIf { it.source in syncing }?.let { r -> fileName(r)?.let { f -> localRecipes.filter { it.key == Sync.key(f) }.maxByOrNull { it.modified } } }
+            ?.takeIf { it.editable && it.recipe.text.trim() == open.recipe.text.trim() }
+        if (twin != null) return@work saveHere(open.copy(ref = RecipeRef(Source.LOCAL, twin.uri.toString(), open.ref.title)), text, confirmed)
         val ref = open.ref ?: return@work
+        if (ref.source == Source.LOCAL) return@work saveHere(open, text, confirmed)
         val id = ref.id
         when (ref.source) {
             Source.LIBRARY -> updateLibrary(library.map { if (it.id == id) it.copy(text = titled(text, ref.title)) else it })
@@ -664,10 +782,6 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
                 val own = LibraryRecipe(UUID.randomUUID().toString(), titled(text, ref.title))
                 updateLibrary(library + own)
                 if (own.file.titleKey != Sync.key(ref.title)) setHidden(ref, true)
-            }
-            Source.LOCAL -> {
-                if (confirmed == null) changedHere(open, text)?.let { overwriting = it; return@work }
-                io { local.write(Uri.parse(id), text.toByteArray()) }
             }
             else -> {
                 val loaded = open.file ?: clouds.file(ref)
@@ -688,7 +802,28 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
         forget(id)
         opened = null
         messages += "Gespeichert."
-        reload(setOf(ref.source))
+        reload(setOf(if (ref.source == Source.BUILTIN) Source.LIBRARY else ref.source))
+    }
+
+    /** Speichert im Hauptstand. Heißt das Gericht jetzt anders, bekommen auch Datei und Foto-Ordner den neuen Namen. */
+    private suspend fun saveHere(open: OpenRecipe, text: String, confirmed: Overwriting?) {
+        if (confirmed == null) changedHere(open, text)?.let { overwriting = it; return }
+        val ref = open.ref!!
+        val uri = Uri.parse(ref.id)
+        val file = localRecipes.firstOrNull { it.uri == uri }?.fileName
+        syncLock.withLock {
+            io { local.write(uri, text.toByteArray()) }
+            val title = RecipeParser.parse("", text).title
+            val name = LocalRecipes.fileName(title)
+            if (file != null && title.isNotBlank() && Sync.key(base(file)) == Sync.key(open.recipe.title) && name != LocalRecipes.fileName(open.recipe.title) && (Sync.key(name) == Sync.key(file) || localRecipes.none { it.key == Sync.key(name) })) try {
+                io { local.rename(uri, "$name.${file.substringAfterLast('.')}"); if (localRecipes.none { it.fileName != file && Sync.isSameName(base(it.fileName), base(file)) }) local.renamePictures(root, base(file), name) }
+                if (isFavorite(ref)) keepFavorites(favorites - Sync.key(ref.title) + Sync.key(title))
+            } catch (e: Exception) { messages += "Die Datei „$file“ ließ sich nicht umbenennen." }
+        }
+        forget(ref.id)
+        opened = null
+        messages += "Gespeichert."
+        reload(setOf(Source.LOCAL), confirmed?.let { file?.let(Sync::key) })
     }
 
     private fun changed(title: String, place: String, gone: Boolean) =
@@ -701,7 +836,7 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
         val file = localRecipes.firstOrNull { it.uri.toString() == ref.id }?.fileName ?: return null
         fun differs(other: Recipe) = other.text.trim() != open.recipe.text.trim()
         val now = io { local.parse(file, local.bytes(Uri.parse(ref.id))) }
-        if (differs(now)) return Overwriting(open, text, "„${ref.title}“ wurde im Rezeptordner geändert, seit du es hier geöffnet hast. Wenn du überschreibst, geht diese Änderung verloren.", "Überschreiben", null)
+        if (differs(now)) return Overwriting(open, text, "„${ref.title}“ wurde ${if (folder == null) "in der Bibliothek" else "im Rezeptordner"} geändert, seit du es hier geöffnet hast. Wenn du überschreibst, geht diese Änderung verloren.", "Überschreiben", null)
         val other = syncing.sorted().filter { s ->
             clouds.recipes(s).values.filter { it.key == Sync.key(file) }.maxByOrNull { it.modified }?.let { it.fileName.substringAfterLast('.').equals(file.substringAfterLast('.'), true) && differs(it.recipe) } == true
         }
@@ -718,27 +853,110 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
         clouds.forget(id)
     }
 
-    private suspend fun reload(changed: Set<Source>) {
-        val synced = syncing.isNotEmpty() && changed.any { it == Source.LOCAL || it in syncing }
-        if (synced) syncAll()
+    /** [force]: Dieses Rezept darf die Fassungen in den Clouds ersetzen, der Nutzer hat es bestätigt. */
+    private suspend fun reload(changed: Set<Source>, force: String? = null) {
+        val synced = syncing.isNotEmpty() && changed.any { it == Source.LOCAL || it == Source.LIBRARY || it in syncing }
+        if (synced) syncAll(force = force)
         changed.filter { !synced || (it != Source.LOCAL && it !in syncing) }.forEach { load(it) }
         rematch()
     }
 
-    /** Google Drive und Nextcloud heben Gelöschtes auf, andere Server vielleicht nicht. */
-    fun trashQuestion(ref: RecipeRef) = when (ref.source) {
-        Source.GOOGLE -> "„${ref.title}“ in den Drive-Papierkorb legen?"
-        Source.NEXTCLOUD -> "„${ref.title}“ in Nextcloud löschen? Dort liegt es dann im Papierkorb."
-        else -> "„${ref.title}“ bei ${place(ref.source)} löschen? Ob es dort einen Papierkorb gibt, hängt vom Server ab."
-    } + if (ref.source in syncing) " Im Rezeptordner auf dem Handy bleibt es." else ""
+    /** Alle Dateien des Hauptstands, die dieses Rezept sind, etwa auch ein PDF daneben; leer, wenn es nur in einer Cloud ohne Abgleich liegt */
+    private fun files(ref: RecipeRef): List<LocalRecipe> = when {
+        ref.source == Source.LOCAL || ref.source in syncing -> fileName(ref)?.let { f -> localRecipes.filter { it.key == Sync.key(f) } }.orEmpty()
+        else -> emptyList()
+    }
 
+    /** Google Drive und Nextcloud heben Gelöschtes auf, andere Server vielleicht nicht. */
+    fun trashQuestion(ref: RecipeRef): String {
+        val here = files(ref)
+        if (here.isEmpty()) return when (ref.source) {
+            Source.GOOGLE -> "„${ref.title}“ in den Drive-Papierkorb legen?"
+            Source.NEXTCLOUD -> "„${ref.title}“ in Nextcloud löschen? Dort liegt es dann im Papierkorb."
+            else -> "„${ref.title}“ bei ${place(ref.source)} löschen? Ob es dort einen Papierkorb gibt, hängt vom Server ab."
+        }
+        val photos = pictures.any { (folder, _) -> Sync.isSameName(folder, base(here.first().fileName)) }
+        return "„${ref.title}“" + (if (photos) " samt Fotos" else "") + " löschen? " + (if (here.size > 1) "Dazu gehören ${here.size} Dateien: ${here.joinToString { it.fileName }}. " else "") +
+            (if (folder == null) "Es verschwindet aus der Bibliothek" else "Es verschwindet aus dem Rezeptordner") +
+            if (syncing.isEmpty()) "." else " und beim Abgleich auch bei ${syncing.sorted().joinToString(" und ") { place(it) }}. Google Drive und Nextcloud heben es noch im Papierkorb auf, andere Server vielleicht nicht."
+    }
+
+    /** Mit Abgleich wird immer im Hauptstand gelöscht, sonst käme das Rezept von dort zurück. */
     fun trash(ref: RecipeRef) = work {
+        val here = files(ref)
+        if (here.isNotEmpty()) {
+            syncLock.withLock {
+                io {
+                    here.forEach { local.delete(it.uri) }
+                    here.map { base(it.fileName) }.distinct().forEach { local.deletePictures(root, it) }
+                }
+            }
+            opened = null
+            messages += "„${ref.title}“ gelöscht."
+            reload(setOf(Source.LOCAL))
+            return@work
+        }
         val file = clouds.file(ref)
         clouds.open(ref.source) { it.trash(file) }
         opened = null
         messages += "„${ref.title}“ bei ${place(ref.source)} gelöscht."
         clouds.remove(ref)
         rematch()
+    }
+
+    // ---- Doppelte Rezepte im Ordner ----
+
+    /** Was die Suche fand; [entries] sind die Dateien dazu, [chosen] die Kennungen der angehakten. */
+    class Tidy(val groups: List<Duplicates.Group>, val entries: Map<String, LocalRecipes.Entry>, val chosen: Set<String>)
+
+    var tidy by mutableStateOf<Tidy?>(null); private set
+    fun closeTidy() { tidy = null }
+
+    private suspend fun search(): Tidy {
+        load(Source.LOCAL)
+        val entries = io { local.files(folder!!, Sync::isArchive) }.associateBy { it.uri.toString() }
+        val groups = compute { Duplicates.find(localRecipes.mapNotNull { r -> r.uri.toString().let { id -> entries[id]?.let { Duplicates.File(id, it.path, r.fileName, r.modified, r.recipe) } } }) }
+        return Tidy(groups, entries, groups.flatMap { it.old }.filter { it.sure }.map { it.file.id }.toSet())
+    }
+
+    fun findDuplicates() = work { if (folder != null) tidy = syncLock.withLock { search() } }
+
+    fun chooseOld(id: String, on: Boolean) { tidy = tidy?.run { Tidy(groups, entries, if (on) chosen + id else chosen - id) } }
+
+    /** Verschiebt nur, was angehakt ist und noch so daliegt, wie der Nutzer es gesehen hat. */
+    fun moveOld() = work {
+        val shown = tidy ?: return@work
+        val tree = folder ?: return@work
+        syncLock.withLock {
+            val now = io { local.files(tree, Sync::isArchive) }.associateBy { it.uri.toString() }
+            fun isSame(id: String) = now[id]?.modified == shown.entries.getValue(id).modified
+            val wanted = shown.groups.flatMap { g -> g.old.filter { it.file.id in shown.chosen }.map { it.file to g.keep!! } }
+            val (ready, changed) = wanted.partition { (old, keep) -> isSame(old.id) && isSame(keep.id) }
+            val failed = if (ready.isEmpty()) emptyList() else io { local.archive(tree, ready.map { now.getValue(it.first.id) }) }
+            val moved = ready.filter { (old, _) -> failed.none { it.uri.toString() == old.id } }
+            // Favoriten hängen am Namen des Gerichts, sonst ginge das Herz mit dem alten Namen verloren.
+            keepFavorites(favorites + moved.filter { (old, _) -> Sync.key(old.recipe.title) in favorites }.map { (_, keep) -> Sync.key(keep.recipe.title) })
+            load(Source.LOCAL)
+            relink(moved.map { it.first })
+            if (moved.isNotEmpty()) messages += "${count(moved.size, "Datei", "Dateien")} nach „${LocalRecipes.ARCHIVE}“ verschoben."
+            if (changed.isNotEmpty()) messages += "Inzwischen geändert, nicht verschoben: ${changed.joinToString { it.first.path }}"
+            if (failed.isNotEmpty()) messages += "Ließ sich nicht verschieben: ${failed.joinToString { it.path }}"
+        }
+        reload(setOf(Source.LOCAL))
+        tidy = syncLock.withLock { search() }.takeIf { it.groups.isNotEmpty() }
+    }
+
+    /** Hing der Stand des Abgleichs an einer verschobenen Datei, gilt er jetzt für die verbliebene. Sonst lüde der Abgleich sie neben die gleiche in der Cloud noch einmal hoch. */
+    private suspend fun relink(moved: List<Duplicates.File>) = syncing.forEach { source ->
+        val state = states[source] ?: return@forEach
+        val new = moved.mapNotNull { old ->
+            val key = Sync.key(old.name)
+            val link = state.links[key]?.takeIf { it.localId == old.id } ?: return@mapNotNull null
+            val left = localRecipes.filter { it.key == key }.maxByOrNull { it.modified } ?: return@mapNotNull null
+            if (clouds.recipes(source).values.none { it.key == key && it.recipe.text.trim() == left.recipe.text.trim() }) return@mapNotNull null
+            key to link.copy(localId = left.uri.toString(), localModified = left.modified, localHash = io { Mirror.hash(local.bytes(left.uri)) }, localName = left.fileName)
+        }
+        if (new.isNotEmpty()) keepState(source, state.copy(links = state.links + new))
     }
 
     // ---- Rezepte erfassen ----
@@ -817,7 +1035,7 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
     fun known(to: Set<Source>): Set<String> = to.flatMap { s ->
         fun names(files: Collection<RecipeFile>) = files.filter { it.fileName.endsWith(".md", true) }.flatMap { listOf(it.key, it.titleKey) }
         when (s) {
-            Source.LIBRARY -> library.map { it.file.titleKey } + candidates(Source.BUILTIN).mapNotNull { it.file?.titleKey }
+            Source.LIBRARY -> library.map { it.file.titleKey } + candidates(Source.BUILTIN).mapNotNull { it.file?.titleKey } + if (inApp) names(localRecipes) else emptyList()
             Source.LOCAL -> names(localRecipes)
             else -> names(clouds.recipes(s).values)
         }
@@ -829,16 +1047,16 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
         try {
             for ((i, c) in chosen.withIndex()) {
                 if (!next("Speichere ${i + 1} von ${chosen.size}: ${c.draft.title}")) break
-                store(c.draft.title.trim(), c.draft.markdown, to - Source.LIBRARY)
+                store(c.draft.title.trim(), c.draft.markdown, real(to) - Source.LIBRARY)
                 saved += c
             }
         } finally {
             if (saved.isNotEmpty()) {
-                if (Source.LIBRARY in to) addToLibrary(saved.map { it.draft.title.trim() to it.draft.markdown })
+                if (Source.LIBRARY in real(to)) addToLibrary(saved.map { it.draft.title.trim() to it.draft.markdown })
                 val left = if (saved.size == chosen.size) emptyList() else collected - saved.toSet()
                 collect(left)
                 messages += "${count(saved.size, "Rezept", "Rezepte")} gespeichert (${to.sorted().joinToString { label(it) }})."
-                reload(to)
+                reload(real(to))
             }
         }
     }
@@ -857,8 +1075,10 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
         keep(reviews.map { if (it.id == review.id) Review(more, whole.unsure, whole.pages) else it })
     }
 
-    /** Wohin sich speichern lässt; ohne Ordner und Cloud bleibt die Bibliothek der App. */
-    val targets: List<Source> get() = listOf(Source.LOCAL).filter { connected(it) } + clouds.connected + Source.LIBRARY
+    /** Wohin sich speichern lässt; ohne Ordner und Cloud bleibt die Bibliothek der App. In abgeglichene Clouds kommt alles von selbst. */
+    val targets: List<Source> get() = listOf(Source.LOCAL).filter { connected(it) } + (clouds.connected - syncing) + listOf(Source.LIBRARY).filter { folder == null || syncing.isEmpty() }
+    /** Liegt der Hauptstand in der App, ist er die Bibliothek. */
+    private fun real(to: Set<Source>) = if (inApp && Source.LIBRARY in to) to - Source.LIBRARY + Source.LOCAL else to
     /** Vorauswahl: überall, wo die Rezepte liegen */
     val usualTargets: Set<Source> get() = targets.let { if (it.size > 1) it - Source.LIBRARY else it }.toSet()
 
@@ -867,7 +1087,7 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
         val key = Sync.key(title)
         fun same(f: RecipeFile) = f.fileName.endsWith(".md", true) && (f.key == key || f.titleKey == key)
         return when (source) {
-            Source.LIBRARY -> library.firstOrNull { it.file.titleKey == key }?.id
+            Source.LIBRARY -> library.firstOrNull { it.file.titleKey == key }?.id ?: if (inApp) markdownIn(Source.LOCAL, title) else null
             Source.LOCAL -> localRecipes.filter(::same).maxByOrNull { it.modified }?.uri?.toString()
             else -> clouds.recipes(source).filterValues(::same).maxByOrNull { it.value.modified }?.key
         }
@@ -882,9 +1102,9 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
     }
 
     private suspend fun save(title: String, markdown: String, to: Set<Source>) {
-        store(title, markdown, to)
+        store(title, markdown, real(to))
         messages += "„$title“ gespeichert (${to.sorted().joinToString { label(it) }})."
-        reload(to)
+        reload(real(to))
     }
 
     /** Ersetzt Rezepte gleichen Namens. */
@@ -902,7 +1122,7 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
     private suspend fun store(title: String, markdown: String, to: Set<Source>) {
         val bytes = markdown.toByteArray()
         if (Source.LOCAL in to) {
-            val tree = folder ?: throw IOException("Bitte zuerst einen Rezeptordner wählen.")
+            val tree = root.takeIf { hasMaster } ?: throw IOException("Bitte zuerst einen Rezeptordner wählen.")
             val old = markdownIn(Source.LOCAL, title)
             io { if (old != null) local.write(Uri.parse(old), bytes) else local.create(tree, title, markdown) }
             old?.let { forget(it) }
@@ -1304,7 +1524,7 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
     fun chooseAgent(value: Agent) { agent = value; store.agent = value }
 
     /** Wo ein fremder Agent Rezepte ablegen kann; an die Bibliothek der App kommt er nicht heran. */
-    val agentTargets: List<Source> get() = targets - Source.LIBRARY
+    val agentTargets: List<Source> get() = listOf(Source.LOCAL).filter { connected(it) } + clouds.connected
     /** Voreinstellung sind alle Clouds, denn an den Ordner auf dem Handy kommen die wenigsten Agenten. */
     val agentPlaces: Set<Source> get() = agentTargets.filter { s -> agentChoice?.let { s in it } ?: s.isCloud }.toSet()
 
@@ -1529,24 +1749,24 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
 
     var cooking by mutableStateOf<CookingSession?>(null)
 
-    fun cook(choice: Choice, servings: Int? = null) { cooking = CookingSession(choice, servings) }
+    fun cook(choice: Choice, servings: Int? = null, gallery: Gallery? = null) { cooking = CookingSession(choice, servings, gallery) }
     fun cook(recipe: Recipe, servings: Int? = null) = cook(choiceOf(recipe), servings)
     /** Enthält der Termin nur Zutaten, kommen die Schritte aus dem gespeicherten Rezept gleichen Namens. */
     fun cookPlanned(recipe: Recipe, meal: PlannedMeal) {
-        val (saved, variant) = (if (recipe.hasSteps) null else known.second.best(recipe.title)) ?: return cook(choiceOf(recipe, meal), meal.servings)
+        val (saved, variant) = (if (recipe.hasSteps) null else known.second.best(recipe.title)) ?: return cook(choiceOf(recipe, meal), meal.servings, gallery(null, recipe.title))
         work {
             // Die Zutaten aus dem Termin gelten, nur die Zubereitung wird ergänzt, bei mehreren Fassungen für jede ihre eigene.
             val steps = fetch(saved).recipe
-            cook(choiceOf(recipe.copy(text = steps.text, variants = steps.variants.map { recipe.copy(title = it.title, text = it.text) }), variant), meal.servings)
+            cook(choiceOf(recipe.copy(text = steps.text, variants = steps.variants.map { recipe.copy(title = it.title, text = it.text) }), variant), meal.servings, gallery(saved))
         }
     }
-    fun cook(meal: PlannedMeal) = work { cook(choiceOf(recipesOf(meal).first(), meal), meal.servings) }
-    fun cook(ref: RecipeRef) = work { cook(fetch(ref).recipe) }
+    fun cook(meal: PlannedMeal) = work { cook(choiceOf(recipesOf(meal).first(), meal), meal.servings, meal.refs.singleOrNull()?.let { gallery(it) }) }
+    fun cook(ref: RecipeRef) = work { cook(choiceOf(fetch(ref).recipe), gallery = gallery(ref)) }
 
     // ---- Clouds ----
 
     fun isLinked(source: Source) = clouds[source] != null
-    fun label(source: Source) = clouds.label(source)
+    fun label(source: Source) = if (source == Source.LOCAL && folder == null) Source.LIBRARY.label else clouds.label(source)
     fun place(source: Source) = clouds.place(source)
     fun folderName(source: Source) = clouds[source]?.folderName.orEmpty()
 
@@ -1661,7 +1881,7 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
     fun disconnect(source: Source) {
         val account = clouds[source] ?: return
         stopSync(source)
-        messages += "${label(source)} ist getrennt." + if (source == Source.GOOGLE) " Den Zugriff ganz widerrufen: myaccount.google.com/connections" else ""
+        messages += "${label(source)} ist getrennt. Die Dateien dort und auf dem Handy bleiben." + if (source == Source.GOOGLE) " Den Zugriff ganz widerrufen: myaccount.google.com/connections" else ""
         clouds.keep(source, null)
         // Das Passwort der App braucht dort niemand mehr.
         account.server?.let { server -> viewModelScope.launch { runCatching { io { Nextcloud.revoke(Net(account.login, account.trusted), server) } } } }
@@ -1695,37 +1915,54 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
         work { load(source); rematch(); offerSync(listOf(source)) }
     }
 
-    // ---- Abgleich zwischen dem Rezeptordner und den Clouds ----
+    // ---- Abgleich zwischen dem Hauptstand und den Clouds ----
 
-    /** Clouds, die auf demselben Stand bleiben wie der Rezeptordner; über ihn kommt alles auch von einer zur anderen. */
+    /** Clouds, die Kopien des Hauptstands sind; über ihn kommt alles auch von einer zur anderen. */
     var syncing by mutableStateOf(store.syncing.filter { connected(it) }.toSet()); private set
     private fun keepSyncing(new: Set<Source>) { syncing = new; store.syncing = new }
-    /** Wartet vor dem ersten Abgleich auf Bestätigung. */
+    private var states by mutableStateOf(syncing.associateWith { store.syncState(it) })
+    /** Was beim letzten Abgleich mit dieser Cloud herauskam */
+    fun syncState(source: Source): Mirror.State? = states[source]
+    private suspend fun keepState(source: Source, state: Mirror.State) {
+        if (source !in syncing) return
+        states = states + (source to state)
+        io { store.saveSyncState(source, state) }
+    }
+
+    /** Wartet vor dem ersten Abgleich auf Bestätigung; die Fotos stehen mit im Plan. */
     var syncPlan by mutableStateOf<Pair<Source, Sync.Plan>?>(null); private set
     private var offers = emptyList<Source>()
     private val offering = Mutex()
     private val syncLock = Mutex()
+    private var lastSync = 0L
 
+    /** Beendet nur den Abgleich. Was auf dem Handy und in der Cloud liegt, bleibt. */
     fun stopSync(source: Source) {
         keepSyncing(syncing - source)
-        store.saveSyncLinks(source, emptyMap())
+        states = states - source
+        conflicts = conflicts - source
+        held = held.filterKeys { it.first != source }
+        store.saveSyncState(source, null)
         if (syncPlan?.first == source) syncPlan = null
     }
 
     /** Fragt vor dem ersten Abgleich nach, eine Cloud nach der anderen. */
     fun prepareSync(source: Source) = work { offerSync(listOf(source)) }
 
-    private suspend fun offerSync(new: List<Source>) {
-        if (folder == null) return
-        offering.withLock {
-            offers = (offers + new).distinct()
-            while (syncPlan == null) {
-                val source = offers.firstOrNull() ?: break
-                offers = offers - source
-                if (!connected(source) || source in syncing) continue
-                val plan = syncLock.withLock { load(Source.LOCAL); load(source); plan(source) }
-                if (plan.isEmpty) begin(source) else syncPlan = source to plan
+    private suspend fun offerSync(new: List<Source>) = offering.withLock {
+        offers = (offers + new).distinct()
+        while (syncPlan == null) {
+            val source = offers.firstOrNull() ?: break
+            offers = offers - source
+            if (!connected(source) || source in syncing) continue
+            val plan = try {
+                syncLock.withLock { load(Source.LOCAL); load(source); preview(source) }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                // Die übrigen kommen trotzdem an die Reihe.
+                messages += describe(e)
+                continue
             }
+            if (plan.isEmpty) begin(source) else syncPlan = source to plan
         }
     }
 
@@ -1734,36 +1971,69 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
 
     private suspend fun begin(source: Source) {
         keepSyncing(syncing + source)
-        if (!syncAll()) messages += "Rezeptordner und ${place(source)} sind auf demselben Stand."
+        keepState(source, Mirror.State())
+        if (!syncAll()) messages += "${if (folder == null) "Das Handy" else "Rezeptordner"} und ${place(source)} sind auf demselben Stand."
     }
 
-    private fun LocalRecipe.entry() = Sync.Entry(uri.toString(), fileName, modified, share = inRoot && isShown(this))
-    private fun CloudFile.entry(source: Source) = Sync.Entry(id, name, modified, isDoc, clouds.recipes(source)[id]?.let { isShown(it) } == true, version)
-    private fun hash(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+    /** Der Knopf in den Einstellungen: alles, auch große Fotos über mobile Daten */
+    fun syncNow() = work { if (!syncAll(full = true) && !isCopying) messages += "Alles auf demselben Stand." }
 
-    private suspend fun plan(source: Source): Sync.Plan {
+    /** Was im Hauptstand liegt und zum Abgleich gehört. Nicht lesbare Dateien zählen mit, sonst sähen sie wie gelöscht aus; neu verteilt werden sie nicht. */
+    private fun entries(): List<Sync.Entry> {
+        val read = localRecipes.associateBy { it.uri }
+        return masterFiles.mapNotNull { f ->
+            val name = Sync.fileName(f.name, f.folder)
+            Sync.Entry(f.uri.toString(), name, f.modified, share = Sync.isPicture(f.dir, name) || read[f.uri]?.let { isShown(it) } == true, path = f.dir, size = f.size)
+                .takeIf { !name.startsWith(".") && (it.isPicture || it.extension in Sync.types) }
+        }
+    }
+
+    private suspend fun mirror(source: Source, state: Mirror.State): Mirror {
         val here = localRecipes.associateBy { it.uri.toString() }
         val there = clouds.recipes(source)
-        // Ob zwei PDFs gleich sind, sagt ihr Text nicht.
-        fun same(c: Sync.Entry, l: Sync.Entry) = if (c.extension != l.extension || !here.getValue(l.id).editable) null else there[c.id]?.let { it.recipe.text.trim() == here.getValue(l.id).recipe.text.trim() }
-        return io { Sync.plan(clouds.files(source).map { it.entry(source) }, localRecipes.map { it.entry() }, store.syncLinks(source), ::same) { hash(local.bytes(Uri.parse(it.id))) } }
+        return Mirror(LocalMaster(local, root), clouds.cloud(source), clouds[source]?.folder ?: throw IOException("Kein Ordner gewählt"), state, clouds.all(source), entries(),
+            { f -> there[f.id]?.let { isShown(it) } == true },
+            // Ob zwei PDFs gleich sind, sagt ihr Text nicht.
+            { c, l -> here[l.id]?.takeIf { it.editable }?.let { l2 -> there[c.id]?.let { it.recipe.text.trim() == l2.recipe.text.trim() } } })
+    }
+
+    /** Was der erste Abgleich kopieren würde, samt den Rezepten, die nur in der Bibliothek stehen */
+    private suspend fun preview(source: Source): Sync.Plan {
+        val mirror = mirror(source, Mirror.State())
+        val (recipes, photos) = io { mirror.preview() }
+        val taken = (clouds.recipes(source).values + localRecipes).flatMap { listOf(it.key, it.titleKey) }.toSet()
+        val own = library.filter { it.file.titleKey !in taken }.map { Sync.Copy(it.file.titleKey, Sync.Entry(it.id, "${LocalRecipes.fileName(it.recipe.title)}.md", 0), null) }
+        return Sync.Plan(recipes.downloads + photos.downloads, recipes.uploads + own + photos.uploads)
     }
 
     /** Was bei einem Abgleich mit allen Clouds herauskam */
     private class Report {
         val down = LinkedHashMap<Source, Int>()
         val up = LinkedHashMap<Source, Int>()
+        val renamed = LinkedHashMap<Source, Int>()
+        val trashed = LinkedHashMap<Source, Int>()
         val conflicts = linkedSetOf<String>()
         val failed = linkedSetOf<String>()
         /** Meldung → Clouds, bei denen es daran lag */
         val broken = LinkedHashMap<String, MutableList<Source>>()
+
+        fun add(source: Source, result: Mirror.Result) {
+            for ((map, n) in listOf(down to result.down, up to result.up, renamed to result.renamed, trashed to result.trashed)) if (n > 0) map.merge(source, n, Int::plus)
+            failed += result.failed
+        }
+    }
+
+    private fun summary(report: Report) = syncing.sorted().flatMap { s ->
+        listOfNotNull(report.down[s]?.let { "$it aus ${place(s)} geholt" }, report.up[s]?.let { "$it nach ${place(s)} hochgeladen" }, report.renamed[s]?.let { "$it bei ${place(s)} umbenannt" }, report.trashed[s]?.let { "$it bei ${place(s)} gelöscht" })
     }
 
     /**
-     * Gleicht eine Cloud nach der anderen mit dem Rezeptordner ab. Bringt eine etwas Neues mit, bekommen es die früheren in einer zweiten Runde.
-     * Fällt eine aus, geht es mit den übrigen weiter. Liefert, ob es etwas zu melden gab.
+     * Gleicht eine Cloud nach der anderen mit dem Hauptstand ab. Bringt eine etwas Neues mit, bekommen es die früheren in einer zweiten Runde.
+     * Fällt eine aus, geht es mit den übrigen weiter. Die Fotos folgen danach im Hintergrund. Liefert, ob es etwas zu melden gab.
+     * [full]: auch große Fotos über mobile Daten, [delete]: auch dann löschen, wenn auffällig viel fehlt, [force] wie in [reload]
      */
-    private suspend fun syncAll(): Boolean = syncLock.withLock {
+    private suspend fun syncAll(full: Boolean = false, delete: Boolean = false, force: String? = null): Boolean = syncLock.withLock {
+        photoJob?.cancelAndJoin()
         val report = Report()
         suspend fun attempt(source: Source, block: suspend () -> Unit) = try {
             block()
@@ -1771,75 +2041,235 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            report.broken.getOrPut(describe(e)) { mutableListOf() } += source
+            val problem = describe(e)
+            report.broken.getOrPut(problem) { mutableListOf() } += source
+            states[source]?.let { keepState(source, it.copy(problem = problem)) }
             false
         }
-        val here = try { load(Source.LOCAL); true } catch (e: IOException) { messages += describe(e); false }
+        val here = try {
+            if (folder != null && store.ownFolder.exists()) moveIn() else load(Source.LOCAL)
+            adopt()
+            true
+        } catch (e: IOException) { messages += describe(e); false }
         rematch()
-        val ready = syncing.sorted().filter { attempt(it) { clouds.load(it); if (here) sync(it, report) } }
+        // Mehr, als der Nutzer beim Bestätigen gesehen hat, ersetzt er nicht.
+        val seen = if (force == null) emptyMap() else syncing.associateWith { version(it, force) }
+        val ready = syncing.sorted().filter { s -> attempt(s) { clouds.load(s); if (here) sync(s, report, delete, force?.takeIf { version(s, it) == seen[s] }) } }
         val last = ready.indexOfLast { it in report.down }
-        ready.take(maxOf(last, 0)).forEach { attempt(it) { sync(it, report) } }
-        val copies = syncing.sorted().flatMap { s -> listOfNotNull(report.down[s]?.let { "$it aus ${place(s)} geholt" }, report.up[s]?.let { "$it nach ${place(s)} hochgeladen" }) }
+        ready.take(maxOf(last, 0)).forEach { attempt(it) { sync(it, report, delete, null) } }
+        val copies = summary(report)
         if (copies.isNotEmpty()) messages += "Abgeglichen: ${copies.joinToString()}."
-        if (report.conflicts.isNotEmpty()) messages += "Unterschiedliche Fassungen, nichts überschrieben: ${report.conflicts.joinToString()}"
+        report.conflicts += conflicts.filterKeys { it in syncing }.values.flatten().filter { !it.cloud.isPicture }.map { it.cloud.name } + library.filter { it.id in doubled }.map { it.recipe.title }
+        // Was der Nutzer schon weiß, steht weiter in „Rezepte“.
+        val news = report.conflicts - reported
+        reported = report.conflicts
+        if (news.isNotEmpty()) messages += "Unterschiedliche Fassungen, nichts überschrieben: ${news.joinToString()}"
         if (report.failed.isNotEmpty()) messages += "Nicht abgeglichen: ${report.failed.joinToString()}"
         report.broken.forEach { (problem, places) -> messages += "${places.joinToString { place(it) }}: $problem" }
         rematch()
+        // Nach einem Ausfall bald wieder versuchen
+        lastSync = System.currentTimeMillis() - if (report.broken.isEmpty()) 0 else SYNC_AGAIN - 60_000
+        if (here && ready.isNotEmpty()) photoJob = viewModelScope.launch { photos(ready.filter { it in syncing }, full, delete) }
         !here || copies.isNotEmpty() || report.run { conflicts.isNotEmpty() || failed.isNotEmpty() || broken.isNotEmpty() }
     }
 
-    private suspend fun sync(source: Source, report: Report) {
-        val tree = folder ?: return
-        val there = clouds[source]?.folder ?: return
-        val plan = plan(source)
-        val files = clouds.files(source).associateBy { it.id }
-        // Schlüssel → Stand in der Cloud, Datei im Ordner und deren Inhalt
-        val done = mutableMapOf<String, Triple<Sync.Entry, String, ByteArray>>()
-        val written = mutableSetOf<String>()
-        var down = 0
-        var up = 0
-        var lost: IOException? = null
-        if (!plan.isEmpty) clouds.open(source) { cloud ->
-            fun each(copies: List<Sync.Copy>, action: (Sync.Copy) -> Unit) = copies.forEach { c ->
-                if (lost == null) try { action(c) } catch (e: IOException) {
-                    // Ohne Verbindung scheitern auch alle weiteren.
-                    if (e is SocketException || e is SocketTimeoutException || e is UnknownHostException || e is SSLException || (e as? HttpException)?.status == 401) lost = e else report.failed += c.from.name
-                } catch (e: IllegalStateException) { report.failed += c.from.name }
+    private fun version(source: Source, key: String) = clouds.recipes(source).values.filter { it.key == key }.map { it.recipe.text.trim() }.toSet()
+
+    private suspend fun sync(source: Source, report: Report, delete: Boolean, force: String?) {
+        val before = states[source] ?: return
+        val mirror = mirror(source, before.copy(problem = null))
+        val result = Mirror.Result()
+        try {
+            io {
+                mirror.recipes(delete, result)
+                result.conflicts.filter { it.key == force }.forEach { mirror.settle(it, Mirror.Choice.HERE, ""); result.conflicts -= it; result.up++ }
             }
-            each(plan.downloads) { c ->
-                val file = files.getValue(c.from.id)
-                val extension = c.replace?.extension ?: if (file.isDoc) "pdf" else c.from.extension
-                val bytes = cloud.download(file, extension)
-                val old = c.replace?.let { Uri.parse(it.id) }
-                // Manche Server melden eine neue Fassung, obwohl der Inhalt derselbe ist.
-                if (old != null && local.bytes(old).contentEquals(bytes)) { done[c.key] = Triple(c.from, old.toString(), bytes); return@each }
-                val target = old?.also { local.write(it, bytes) } ?: local.create(tree, if (file.isDoc) file.name else file.name.substringBeforeLast('.'), extension, bytes)
-                written += target.toString()
-                done[c.key] = Triple(c.from, target.toString(), bytes)
-                down++
-            }
-            each(plan.uploads) { c ->
-                val bytes = local.bytes(Uri.parse(c.from.id))
-                val mime = LocalRecipes.mime(c.from.extension)
-                val file = c.replace?.let { cloud.uploadTo(files.getValue(it.id), mime, bytes) } ?: cloud.uploadNew(c.from.name, mime, bytes, there)
-                done[c.key] = Triple(file.entry(source), c.from.id, bytes)
-                up++
+            mirror.state = mirror.state.copy(time = System.currentTimeMillis(), failed = result.failed.toList())
+        } finally {
+            // Was schon kopiert ist, muss gemerkt werden, auch wenn es danach abbricht.
+            withContext(NonCancellable) {
+                keepState(source, mirror.state)
+                if (result.changed) {
+                    // Manche Dateisysteme melden die neue Änderungszeit verzögert.
+                    val written = mirror.state.links.filter { (key, link) -> before.links[key]?.localHash != link.localHash }.values.map { it.localId }.toSet()
+                    localRecipes = localRecipes.filter { it.uri.toString() !in written }
+                    try { load(Source.LOCAL) } catch (e: IOException) { messages += describe(e) }
+                }
             }
         }
-        io { plan.links.forEach { (key, pair) -> done[key] = Triple(pair.first, pair.second.id, local.bytes(Uri.parse(pair.second.id))) } }
-        if (written.isNotEmpty()) {
-            localRecipes = localRecipes.filter { it.uri.toString() !in written }
+        if (source !in syncing) return
+        conflicts = conflicts + (source to result.conflicts + conflicts[source].orEmpty().filter { it.cloud.isPicture })
+        held = held + ((source to false) to result.held)
+        report.add(source, result)
+        if (result.run { up + renamed + trashed } > 0) clouds.load(source)
+    }
+
+    // ---- Fotos abgleichen ----
+
+    private var photoJob: Job? = null
+    val isCopying get() = photoJob?.isActive == true
+    private var reportedPhotos = emptyList<String>()
+    /** Das wievielte von wie vielen Fotos gerade an der Reihe ist */
+    var copying by mutableStateOf<Pair<Int, Int>?>(null); private set
+
+    @Suppress("DEPRECATION")
+    private fun isMetered() = testMetered ?: (app.getSystemService(Application.CONNECTIVITY_SERVICE) as ConnectivityManager).isActiveNetworkMetered
+
+    /** Läuft neben allem anderen her. Jedes Foto ist ein eigener Schritt, damit Speichern und Öffnen nicht warten müssen. */
+    private suspend fun photos(sources: List<Source>, full: Boolean, delete: Boolean) {
+        val small = !full && isMetered()
+        val report = Report()
+        try {
+            sources.forEach { photos(it, report, small, delete) }
+            val last = sources.indexOfLast { it in report.down }
+            sources.take(maxOf(last, 0)).forEach { photos(it, report, small, delete) }
+            val copies = summary(report)
+            if (copies.isNotEmpty()) messages += "Fotos abgeglichen: ${copies.joinToString()}."
+            val before = reportedPhotos
+            reportedPhotos = conflicts.values.flatten().filter { it.cloud.isPicture }.map { "${it.cloud.folder}/${it.cloud.name}" }.distinct()
+            (reportedPhotos - before.toSet()).let { if (it.isNotEmpty()) messages += "Verschiedene Fotos mit demselben Namen, nichts überschrieben: ${it.joinToString()}" }
+            val big = sources.flatMap { states[it]?.big.orEmpty() }.distinct()
+            if (big.isNotEmpty() && big.toSet() != store.bigPhotos) messages += "Größer als ${Mirror.BIGGEST shr 20} MB, nicht kopiert: ${big.joinToString()}"
+            store.bigPhotos = big.toSet()
+            sources.forEach { previews(it) }
+            // Zum Vergleichen muss auch das andere Foto zu sehen sein.
+            conflicts.forEach { (s, all) -> all.filter { it.cloud.isPicture && it.cloud.size <= Mirror.BIGGEST }.forEach { c -> clouds.all(s).firstOrNull { it.id == c.cloud.id }?.let { preview(s, it, true) } } }
+        } finally { copying = null }
+    }
+
+    private suspend fun <T> locked(block: suspend () -> T): T = syncLock.withLock { withContext(NonCancellable) { block() } }
+
+    private suspend fun photos(source: Source, report: Report, small: Boolean, delete: Boolean) {
+        val result = Mirror.Result()
+        val failed = states[source]?.failed.orEmpty()
+        var problem: String? = null
+        var mirror: Mirror? = null
+        suspend fun <T> step(block: (Mirror) -> T): T? = locked {
+            val m = (mirror ?: mirror(source, states[source] ?: return@locked null)).also { mirror = it }
+            // Inzwischen kann ein Foto beim Öffnen eines Rezepts geholt worden sein.
+            m.state = states[source] ?: return@locked null
+            try { io { block(m) } } finally { keepState(source, m.state) }
+        }
+        try {
+            val steps = step { it.pictures(result, delete) } ?: return
+            steps.forEachIndexed { i, s ->
+                copying = i + 1 to steps.size
+                step { it.run(s, result, small) } ?: return
+                if (i % 10 == 9 && result.changed) locked { load(Source.LOCAL) }
+            }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = describe(e) }
+        locked {
+            if (result.changed) try { load(Source.LOCAL) } catch (e: IOException) { problem = describe(e) }
+            val m = mirror ?: return@locked
+            states[source]?.let { keepState(source, it.copy(problem = problem, failed = (failed + result.failed).distinct())) }
+            if (source !in syncing) return@locked
+            clouds.keepPictures(source, m.files.filter { it.isPicture })
+            conflicts = conflicts + (source to conflicts[source].orEmpty().filter { !it.cloud.isPicture } + result.conflicts)
+            held = held + ((source to true) to result.held)
+        }
+        report.add(source, result)
+    }
+
+    /** Zählt hoch, wenn ein Vorschaubild angekommen ist. */
+    private var previewed by mutableIntStateOf(0)
+    private fun previewFile(source: Source, file: CloudFile) = File(Photos.folder(app), Mirror.hash("$source|${file.id}|${file.modified}|${file.version}".toByteArray()) + ".wolke")
+
+    /** Fotos, die es erst in einer Cloud gibt. Ohne Vorschaubild steht an ihrer Stelle der Teller. */
+    private val waiting: Map<String, List<Picture>> by derivedStateOf {
+        previewed
+        states.entries.sortedBy { it.key }.flatMap { (source, state) -> state.waiting.map { f -> f to previewFile(source, f) } }.distinctBy { (f, _) -> f.path.lowercase() to f.name.lowercase() }
+            .groupBy({ (f, _) -> f.path.substringAfterLast('/') }, { (f, preview) -> Picture(Uri.fromFile(preview).toString(), f.name, if (preview.exists()) 1 else 0) })
+    }
+
+    private suspend fun previews(source: Source) {
+        for (f in states[source]?.waiting.orEmpty()) if (!preview(source, f, false)) return
+    }
+
+    /** [whole]: notfalls das ganze Foto. False, wenn es gerade nicht geht. */
+    private suspend fun preview(source: Source, file: CloudFile, whole: Boolean): Boolean {
+        val target = previewFile(source, file)
+        if (target.exists()) return true
+        val bytes = try { clouds.open(source) { it.preview(file) ?: if (whole) it.download(file) else null } } catch (e: IOException) { return false } ?: return true
+        io { target.parentFile!!.mkdirs(); target.writeBytes(bytes) }
+        previewed++
+        return true
+    }
+
+    /** Wer ein Rezept öffnet, will seine Fotos sehen, auch unterwegs. Klappt es nicht, bleibt der Teller. */
+    private fun fetchPhotos(name: String) {
+        val wanted = states.flatMap { (source, state) -> state.waiting.filter { Sync.isSameName(it.path.substringAfterLast('/'), name) }.map { source to it } }.distinctBy { (_, f) -> f.name.lowercase() }
+        if (wanted.isNotEmpty()) viewModelScope.launch {
+            for ((source, f) in wanted) try {
+                locked {
+                    val m = mirror(source, states[source] ?: return@locked)
+                    try { io { m.fetch(f) } } finally { keepState(source, m.state) }
+                    load(Source.LOCAL)
+                }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { if (e is IOException && Mirror.isLost(e)) return@launch }
+        }
+    }
+
+    // ---- Wenn der Nutzer entscheiden muss ----
+
+    private var reported = emptySet<String>()
+    private var conflicts by mutableStateOf(emptyMap<Source, List<Sync.Conflict>>())
+    /** Rezepte der Bibliothek, die es im Hauptstand mit anderem Inhalt gibt */
+    private var doubled by mutableStateOf(emptySet<String>())
+    /** Cloud und ob es Fotos sind → wie viele Dateien im Hauptstand fehlen und dort noch nicht gelöscht sind */
+    private var held by mutableStateOf(emptyMap<Pair<Source, Boolean>, Int>())
+    val missingHere: Int get() = held.entries.groupBy { it.key.second }.values.sumOf { all -> all.maxOf { it.value } }
+
+    /** Zwei verschiedene Fassungen derselben Datei. [conflict] fehlt, wenn die andere in der Bibliothek steht. [here] und [there] sind die Texte, falls es welche gibt. */
+    class Clash(val title: String, val place: String, val here: String?, val there: String?, val gone: Boolean, val picture: Pair<Picture, Picture>?, internal val source: Source, internal val conflict: Sync.Conflict?, internal val own: LibraryRecipe?)
+
+    /** Ob der Nutzer gerade darüber entscheidet */
+    var deciding by mutableStateOf(false)
+    var restoringMissing by mutableStateOf(false)
+
+    val clashes: List<Clash> by derivedStateOf {
+        library.filter { it.id in doubled }.map { r -> Clash(r.recipe.title, Source.LIBRARY.label, localRecipes.firstOrNull { it.key == r.file.titleKey || it.titleKey == r.file.titleKey }?.recipe?.text, r.recipe.text, false, null, Source.LIBRARY, null, r) } +
+            conflicts.entries.sortedBy { it.key }.flatMap { (s, all) -> all.map { c ->
+                val photo = if (!c.cloud.isPicture || c.local == null) null else Picture(c.local!!.id, c.local!!.name, c.local!!.modified) to
+                    Picture(Uri.fromFile(previewFile(s, CloudFile(c.cloud.id, c.cloud.name, modified = c.cloud.modified, version = c.cloud.version)).also { previewed }).toString(), c.cloud.name, previewed.toLong())
+                Clash(if (c.cloud.isPicture) "${c.cloud.folder}: ${c.cloud.name}" else base(c.cloud.name), place(s), c.local?.let { l -> localRecipes.firstOrNull { it.uri.toString() == l.id } }?.recipe?.text, clouds.recipes(s)[c.cloud.id]?.recipe?.text, c.local == null, photo, s, c, null)
+            } }
+    }
+
+    fun settle(clash: Clash, choice: Mirror.Choice) = work {
+        locked {
+            val own = clash.own
+            if (own != null) {
+                val old = localRecipes.firstOrNull { it.key == own.file.titleKey || it.titleKey == own.file.titleKey }
+                val suffix = clash.place
+                if (choice == Mirror.Choice.BOTH) io { local.create(root, "${own.recipe.title} ($suffix)", Mirror.named(own.text.toByteArray(), suffix).decodeToString()) }
+                else if (choice == Mirror.Choice.THERE) {
+                    // Ein PDF lässt sich nicht durch Text ersetzen, dann kommt die Fassung daneben.
+                    if (old?.editable == true) io { local.write(old.uri, own.text.toByteArray()) }.also { forget(old.uri.toString()) } else io { local.create(root, own.recipe.title, own.text) }
+                }
+                updateLibrary(library.filter { it.id != own.id })
+            } else {
+                val conflict = clash.conflict!!
+                val m = mirror(clash.source, states[clash.source] ?: return@locked)
+                try { io { m.settle(conflict, choice, LocalRecipes.fileName(clash.place)) } } finally { keepState(clash.source, m.state) }
+                conflicts = conflicts + (clash.source to conflicts[clash.source].orEmpty() - conflict)
+                conflict.local?.let { forget(it.id) }
+            }
+        }
+        reload(setOf(Source.LOCAL))
+    }
+
+    /** Im Hauptstand fehlt auffällig viel, und es war Absicht. */
+    fun deleteMissing() = work { syncAll(delete = true) }
+
+    /** Es war keine Absicht: Ohne den gemerkten Stand gelten die Dateien in der Cloud als neu und kommen zurück. */
+    fun restoreMissing() = work {
+        locked {
             load(Source.LOCAL)
+            val here = entries().map { it.key }.toSet()
+            syncing.forEach { s -> states[s]?.let { keepState(s, it.copy(links = it.links.filterKeys { k -> k in here }, pictures = it.pictures.filterKeys { k -> k in here })) } }
+            held = emptyMap()
         }
-        if (done.isNotEmpty()) {
-            val modified = localRecipes.associate { it.uri.toString() to it.modified }
-            store.saveSyncLinks(source, store.syncLinks(source) + done.mapValues { (_, d) -> Sync.Link(d.first.id, d.first.modified, d.second, modified[d.second] ?: 0, hash(d.third), d.first.version) })
-        }
-        if (down > 0) report.down.merge(source, down, Int::plus)
-        if (up > 0) report.up.merge(source, up, Int::plus)
-        report.conflicts += plan.conflicts
-        lost?.let { throw it }
-        if (up > 0) clouds.load(source)
+        syncAll()
     }
 
     /** Kopiert in der Dateiauswahl gewählte Dateien in den Rezeptordner. */
@@ -1964,7 +2394,8 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
             imported = takenEvents.keys,
             favorites = part(Backup.Part.FAVORITES) { favorites },
             created = System.currentTimeMillis(),
-            events = takenEvents.values.toList())
+            events = takenEvents.values.toList(),
+            pictures = part(Backup.Part.RECIPES) { masterFiles.filter { Sync.isPicture(it.dir, it.name) }.associate { "${it.folder}/${it.name}" to { local.bytes(it.uri) } } }.orEmpty())
         io { (app.contentResolver.openOutputStream(target, "wt") ?: throw IOException("Datei nicht beschreibbar")).use { Backup.write(it, content) } }
         messages += "Backup gespeichert: ${parts.sorted().joinToString { it.label }}."
     }
@@ -2010,7 +2441,7 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
                 store.oldLists = lists.toSet()
             }
             if (Backup.Part.FAVORITES in parts) content.favorites?.let { keepFavorites(favorites + it) }
-            if (Backup.Part.RECIPES in parts) content.recipes?.let { restoreRecipes(it, replace) }
+            if (Backup.Part.RECIPES in parts) content.recipes?.let { restoreRecipes(it, content.pictures, replace) }
         } finally {
             file.delete()
         }
@@ -2019,10 +2450,10 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
         messages += "Wiederhergestellt: ${parts.sorted().joinToString { it.label }}."
     }
 
-    private suspend fun restoreRecipes(files: Map<String, () -> ByteArray>, replace: Boolean) {
+    private suspend fun restoreRecipes(files: Map<String, () -> ByteArray>, photos: Map<String, () -> ByteArray>, replace: Boolean) {
         val failed = mutableListOf<String>()
         var kept = 0
-        val tree = folder
+        val tree = root.takeIf { hasMaster }
         val here = localRecipes.associateBy { it.fileName.lowercase() }
         val own = library.toMutableList()
         io {
@@ -2050,9 +2481,19 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
             }
         }
         if (tree == null) updateLibrary(own)
+        if (photos.isNotEmpty()) syncLock.withLock { io {
+            if (folder == null) store.ownFolder.mkdirs()
+            val old = local.files(root, Sync::isArchive).associateBy { "${it.dir}/${it.name}".lowercase() }
+            for ((name, load) in photos) try {
+                val dir = "${Pictures.FOLDER}/${name.substringBefore('/')}"
+                val there = old["$dir/${name.substringAfter('/')}".lowercase()]
+                if (there == null) local.createIn(root, dir, name.substringAfter('/'), load())
+                else if (!local.bytes(there.uri).contentEquals(load())) { if (replace) local.write(there.uri, load()) else kept++ }
+            } catch (e: Exception) { failed += name }
+        } }
         localRecipes = emptyList()
         reload(setOf(Source.LOCAL))
-        if (kept > 0) messages += "Schon anders vorhanden und nicht überschrieben: ${count(kept, "Rezept", "Rezepte")}."
+        if (kept > 0) messages += "Schon anders vorhanden und nicht überschrieben: ${count(kept, if (photos.isEmpty()) "Rezept" else "Datei", if (photos.isEmpty()) "Rezepte" else "Dateien")}."
         if (failed.isNotEmpty()) messages += "Nicht wiederhergestellt: ${failed.joinToString()}"
     }
 
@@ -2065,6 +2506,8 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
         /** Zeiträume zur Auswahl, in Tagen */
         val PERIODS = listOf(3, 7, 30, 90)
         const val LOOKAHEAD = 90
+        /** Kommt die App nach dieser Zeit wieder nach vorn, gleicht sie noch einmal ab. */
+        private const val SYNC_AGAIN = 10 * 60_000L
         /** Zeiträume beim Planen */
         val PLAN_DAYS = listOf(3, 7, 14)
         /** So viele Tage bleiben vergangene Gerichte stehen: Wer für Dienstag plant, kauft oder kocht vielleicht erst am Donnerstag. */
@@ -2075,6 +2518,8 @@ class AppModel(private val app: Application, private val saved: SavedStateHandle
         private const val BUILTIN = "rezepte"
         private const val WRITE = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
 
+        /** Ersetzt in Tests die Frage, ob das Netz Geld kostet. */
+        @VisibleForTesting var testMetered: Boolean? = null
         /** Ersetzt Google in Tests. */
         @VisibleForTesting var testGoogle: GoogleDocs? = null
     }

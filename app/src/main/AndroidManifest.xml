@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Große Rezeptfotos lädt der Abgleich erst im WLAN -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <!-- Legt auf Wunsch den Kalender „Einkaufsliste“ an und trägt den Wochenplan ein -->
     <uses-permission android:name="android.permission.WRITE_CALENDAR" />

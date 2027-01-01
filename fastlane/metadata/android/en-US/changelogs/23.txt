@@ -1,0 +1,11 @@
+Sync for recipes and photos
+• All connected clouds stay in step, even without a folder on your phone
+• Renaming and deleting on your phone also applies to your clouds
+• If two versions differ, you decide
+• Backup includes photos
+
+Recipes with photos
+• In the recipe list, above the recipe and at the matching cooking step
+• Your own photos in the folder "Bilder"
+
+The app now runs on 64-bit phones only

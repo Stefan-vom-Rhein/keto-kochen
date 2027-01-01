@@ -2,6 +2,7 @@ package de.stretch.einkaufsliste.core
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.IOException
 import java.time.Instant
 import java.util.UUID
 
@@ -17,31 +18,47 @@ open class GoogleDocs(
     private fun call(method: String, url: String, body: JSONObject? = null) = http(method, url, headers, body?.toString()).body
 
     private fun file(json: JSONObject) = CloudFile(json.getString("id"), json.getString("name"), json.text("mimeType") ?: DOC,
-        json.text("modifiedTime")?.let { Instant.parse(it).toEpochMilli() } ?: 0)
+        json.text("modifiedTime")?.let { Instant.parse(it).toEpochMilli() } ?: 0, size = json.text("size")?.toLongOrNull() ?: 0, preview = json.text("thumbnailLink").orEmpty())
 
-    private fun list(query: String): List<CloudFile> {
-        val files = mutableListOf<CloudFile>()
+    private fun list(query: String): List<CloudFile> = listWithParents(query).map { it.first }
+
+    /** Dazu die Kennung des Ordners, in dem eine Datei liegt */
+    private fun listWithParents(query: String): List<Pair<CloudFile, String>> {
+        val files = mutableListOf<Pair<CloudFile, String>>()
         var page: String? = null
         do {
             val url = "$drive/files?q=${query.enc()}&pageSize=200&orderBy=name&fields=${"nextPageToken,files($FIELDS)".enc()}" +
                 "&supportsAllDrives=true&includeItemsFromAllDrives=true" + (page?.let { "&pageToken=${it.enc()}" } ?: "")
             val json = JSONObject(call("GET", url))
-            json.optJSONArray("files").objects().mapTo(files) { file(it) }
+            json.optJSONArray("files").objects().mapTo(files) { file(it) to it.optJSONArray("parents").items().firstOrNull()?.toString().orEmpty() }
             page = json.text("nextPageToken")
-        } while (page != null && files.size < 2000)
+            // Eine abgeschnittene Liste sähe aus, als wäre der Rest gelöscht.
+            if (files.size > 20_000) throw IOException("In Google Drive sind zu viele Dateien.")
+        } while (page != null)
         return files
     }
 
     open fun folders() = list("mimeType='$FOLDER' and trashed=false")
 
     private fun children(folders: List<String>) = folders.chunked(20).flatMap { part ->
-        list("trashed=false and (" + part.joinToString(" or ") { "'${it.replace("'", "")}' in parents" } + ")")
+        listWithParents("trashed=false and (" + part.joinToString(" or ") { "'${it.replace("'", "")}' in parents" } + ")")
     }
 
-    /** Liest auch die direkten Unterordner. */
-    override fun documents(folder: String): List<CloudFile> =
-        children(listOf(folder)).partition { it.mime == FOLDER }.let { (folders, files) -> files + children(folders.filterNot { Sync.isArchive(it.name) }.map { it.id }) }.distinctBy { it.id }
-            .filter { it.isDoc || (it.name.substringAfterLast('.', "").lowercase() in Sync.types && !it.mime.startsWith("application/vnd.google-apps")) }
+    override fun files(folder: String): List<CloudFile> {
+        val files = mutableListOf<CloudFile>()
+        // Kennung → Pfad
+        var level = mapOf(folder to "")
+        repeat(Sync.DEPTH) {
+            if (level.isEmpty()) return@repeat
+            val only = level.values.singleOrNull()
+            val (folders, found) = children(level.keys.toList()).map { (f, parent) -> f.copy(path = level[parent] ?: only.orEmpty()) }.partition { it.mime == FOLDER }
+            files += found
+            level = folders.filterNot { Sync.isArchive(it.name) || it.name.startsWith(".") }.associate { it.id to (if (it.path.isEmpty()) it.name else "${it.path}/${it.name}") }
+        }
+        return files.distinctBy { it.id }.filter {
+            !it.name.startsWith(".") && (it.isDoc || it.isPicture || (it.name.substringAfterLast('.', "").lowercase() in Sync.types && !it.mime.startsWith("application/vnd.google-apps")))
+        }
+    }
 
     override fun download(file: CloudFile, extension: String): ByteArray = httpBytes("GET",
         if (file.isDoc) "$drive/files/${file.id.enc()}/export?mimeType=${Sync.docFormats.getValue(extension).enc()}"
@@ -97,6 +114,29 @@ open class GoogleDocs(
         if (requests.length() > 0) call("POST", "$docs/documents/${id.enc()}:batchUpdate", JSONObject().put("requests", requests))
     }
 
+    private fun child(folder: String, name: String): String? =
+        list("mimeType='$FOLDER' and trashed=false and '${folder.replace("'", "")}' in parents").firstOrNull { Sync.isSameName(it.name, name) }?.id
+
+    override fun subfolder(root: String, path: String): String = path.split('/').filter { it.isNotEmpty() }.fold(root) { folder, name ->
+        child(folder, name) ?: JSONObject(call("POST", "$drive/files?fields=id&supportsAllDrives=true", JSONObject().put("name", name).put("mimeType", FOLDER).put("parents", JSONArray().put(folder)))).getString("id")
+    }
+
+    private fun name(id: String, name: String) = file(JSONObject(call("PATCH", "$drive/files/${id.enc()}?fields=${FIELDS.enc()}&supportsAllDrives=true", JSONObject().put("name", name))))
+
+    override fun rename(file: CloudFile, name: String): CloudFile = name(file.id, name).copy(path = file.path)
+
+    override fun renameFolder(root: String, path: String, name: String): Boolean {
+        val parent = path.split('/').dropLast(1).fold(root as String?) { folder, part -> folder?.let { child(it, part) } } ?: return false
+        val old = child(parent, path.substringAfterLast('/')) ?: return false
+        if (child(parent, name).let { it != null && it != old }) return false
+        name(old, name)
+        return true
+    }
+
+    override fun preview(file: CloudFile): ByteArray? =
+        // Die Anmeldung geht nur an Google selbst.
+        file.preview.takeIf { rx("^https://[^/]+\\.googleusercontent\\.com/").containsMatchIn(it) }?.let { httpBytes("GET", it.replace(rx("=s\\d+$"), "=s400"), headers, null).bytes }
+
     override fun trash(file: CloudFile) {
         call("PATCH", "$drive/files/${file.id.enc()}?supportsAllDrives=true", JSONObject().put("trashed", true))
     }
@@ -104,6 +144,6 @@ open class GoogleDocs(
     companion object {
         const val DOC = "application/vnd.google-apps.document"
         private const val FOLDER = "application/vnd.google-apps.folder"
-        private const val FIELDS = "id,name,mimeType,modifiedTime"
+        private const val FIELDS = "id,name,mimeType,modifiedTime,size,thumbnailLink,parents"
     }
 }

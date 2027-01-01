@@ -131,6 +131,10 @@ private fun FolderSettings(model: AppModel) {
         val files = rememberLauncherForActivityResult(OpenMultipleDocuments()) { uris -> if (uris.isNotEmpty()) model.importFiles(uris) }
         OutlinedButton({ files.open(model, arrayOf("*/*")) }, enabled = model.busy == 0) { Text("Dateien hineinkopieren") }
         Text("Aus Downloads oder einer anderen App, die in der Dateiauswahl links im Menü steht.", style = MaterialTheme.typography.bodySmall)
+        if (Edition.TIDY) {
+            OutlinedButton({ model.findDuplicates() }, enabled = model.busy == 0) { Text("Doppelte Rezepte suchen") }
+            Text("Findet Kopien, alte Namen und PDF- oder Word-Dateien, zu denen es eine MD-Datei gibt. Verschoben wird erst, wenn du zustimmst.", style = MaterialTheme.typography.bodySmall)
+        }
     }
 }
 

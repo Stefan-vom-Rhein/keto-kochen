@@ -1,0 +1,6 @@
+Rezepte mit Fotos
+• Fotos vom fertigen Gericht in der Übersicht und über dem Rezept, für den Anfang bei 9 Gerichten
+• Antippen öffnet alle Fotos eines Rezepts zum Wischen
+• Im Kochmodus steht das Foto beim passenden Schritt
+• Eigene Fotos liest die App aus dem Ordner „Bilder“ im Rezeptordner
+• Die App läuft nur noch auf Handys mit 64 Bit

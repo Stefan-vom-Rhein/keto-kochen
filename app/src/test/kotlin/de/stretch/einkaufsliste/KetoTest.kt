@@ -21,7 +21,7 @@ class KetoTest {
         for (name in listOf("com.google.android.gms.common.api.Api", "com.google.android.gms.auth.api.identity.Identity", "com.google.mlkit.common.MlKit"))
             assertTrue(name, runCatching { Class.forName(name) }.isFailure)
         val permissions = app.packageManager.getPackageInfo(app.packageName, PackageManager.GET_PERMISSIONS).requestedPermissions!!.filter { it.startsWith("android.") || it.startsWith("com.") }
-        assertEquals(setOf("android.permission.INTERNET", "android.permission.READ_CALENDAR", "android.permission.WRITE_CALENDAR", "com.android.alarm.permission.SET_ALARM"), permissions.toSet())
+        assertEquals(setOf("android.permission.INTERNET", "android.permission.ACCESS_NETWORK_STATE", "android.permission.READ_CALENDAR", "android.permission.WRITE_CALENDAR", "com.android.alarm.permission.SET_ALARM"), permissions.toSet())
         assertEquals("Keto Kochen", app.getString(R.string.app_name))
         assertEquals(listOf(Source.LIBRARY, Source.LOCAL, Source.MAILBOX, Source.NEXTCLOUD, Source.SERVER, Source.PICNIC), sources)
         // Die Lizenzen verlangen ihren vollen Text.

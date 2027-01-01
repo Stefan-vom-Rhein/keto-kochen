@@ -1,6 +1,6 @@
 # Datenschutzerklärung für „Keto Kochen“
 
-Stand: 30. Dezember 2026
+Stand: 1. Januar 2027
 
 „Keto Kochen“ hat keinen eigenen Server. Der Entwickler bekommt nichts von dir: keine Rezepte, keine Termine, keine Zugangsdaten. Du brauchst kein Konto, und es gibt keine Werbung und keine Statistik.
 
@@ -8,11 +8,13 @@ Solange du nichts verbindest und keinen Link eingibst, baut die App keine Verbin
 
 ## Was auf deinem Handy bleibt
 
-Rezepte, Einkaufsliste, Favoriten und Einstellungen liegen auf deinem Handy und in den Ordnern und Dateien, die du selbst auswählst.
+Rezepte, Fotos, Einkaufsliste, Favoriten und Einstellungen liegen auf deinem Handy und in den Ordnern und Dateien, die du selbst auswählst. Hast du keinen Rezeptordner gewählt, liegen deine Rezepte und Fotos im Speicher der App.
 
 Den Text auf Fotos, Screenshots und eingescannten Seiten erkennt die App auf dem Handy. Ein Foto aus der Kamera löscht sie nach dem Lesen. Auch „Woche planen“ rechnet nur auf dem Handy.
 
-In ein Backup kommt, was du dafür anhakst. Zugangsdaten stehen nie darin.
+In ein Backup kommt, was du dafür anhakst, mit deinen Rezepten auch deine eigenen Fotos. Zugangsdaten stehen nie darin.
+
+Die App fragt Android, ob das Handy im WLAN oder über mobile Daten verbunden ist. Danach entscheidet sie, wann sie große Fotos überträgt. Dafür ist die Berechtigung für den Netzwerkstatus da. Die Angabe bleibt auf dem Handy.
 
 ## Kalender
 
@@ -30,19 +32,31 @@ Ohne die Berechtigung für den Kalender bleibt der Rest der App nutzbar.
 
 Gibst du der App den Link zu einem Rezept, lädt sie diese Seite. Der Betreiber der Seite sieht dabei wie im Browser deine IP-Adresse.
 
+## Abgleich mit deinen Clouds
+
+Stimmst du beim Verbinden dem Abgleich zu, hält die App deine eigenen Rezepte und Fotos auf dem Handy und in allen abgeglichenen Clouds auf demselben Stand. Das geschieht beim Öffnen der App, nach Änderungen und wenn du auf „Jetzt abgleichen“ tippst, ohne noch einmal zu fragen. Große Fotos überträgt sie im WLAN, beim Öffnen des Rezepts oder mit „Jetzt abgleichen“.
+
+Gleichst du mehrere Clouds ab, bekommt jede auch die Rezepte und Fotos aus den anderen. Mitgelieferte Rezepte und Fotos lädt die App nicht hoch.
+
+Fotos überträgt die App unverändert. Stehen darin Angaben wie Ort oder Datum der Aufnahme, kommen sie mit.
+
+Löschst du ein Rezept oder Foto auf dem Handy oder benennst es um, gilt das auch in diesen Clouds. Ob Gelöschtes dort in einen Papierkorb kommt, hängt vom Betreiber ab. Fehlt auf dem Handy auf einmal sehr viel, fragt die App vorher.
+
+In den Einstellungen kannst du den Abgleich für jede Cloud beenden.
+
 ## mailbox.org, Nextcloud und eigene Server
 
 Eine solche Verbindung ist freiwillig. Die Daten gehen direkt zwischen deinem Handy und dem Server hin und her. Wer ihn betreibt, sieht deine IP-Adresse, deine Anmeldung und die übertragenen Dateien. Dort gilt die Datenschutzerklärung des Betreibers.
 
-Die App liest die Namen der Ordner, damit du einen auswählen kannst, und die Dateien in diesem Ordner und seinen Unterordnern. Sie lädt Rezepte hoch, die du dort speicherst oder abgleichst, legt auf Wunsch einen Ordner an und löscht eine Datei nur, wenn du es bestätigst. Nimmst du ein Rezept ohne MD-Datei zu den Favoriten und hast keinen Rezeptordner auf dem Handy, legt sie die MD-Datei in der Cloud an.
+Die App liest die Namen der Ordner, damit du einen auswählen kannst, und die Dateien in diesem Ordner und seinen Unterordnern. Sie lädt Rezepte und Fotos hoch, die du dort speicherst oder abgleichst, und legt dafür Ordner an. Was sie beim Abgleich löscht, steht unter „Abgleich mit deinen Clouds“. Sonst löscht sie eine Datei nur, wenn du es bestätigst. Nimmst du ein Rezept ohne MD-Datei zu den Favoriten und hast keinen Rezeptordner auf dem Handy, legt sie die MD-Datei in der Cloud an.
 
-Nach dem Verbinden lädt die App bei jedem Start neue und geänderte Rezepte von dort. Hast du dem Abgleich mit deinem Rezeptordner zugestimmt, lädt sie bei jedem Start auch neue und geänderte Rezepte vom Handy hoch, ohne noch einmal zu fragen. In den Einstellungen kannst du den Abgleich beenden.
+Nach dem Verbinden lädt die App bei jedem Start neue und geänderte Rezepte von dort.
 
 Adresse, Benutzername und Passwort speichert die App auf dem Handy, damit du dich nicht jedes Mal anmelden musst. Andere Apps kommen dort nicht heran, zusätzlich verschlüsselt sind die Daten aber nicht. Nimm deshalb ein App-Passwort, wenn es das bei deinem Server gibt. Bei Nextcloud meldest du dich im Browser an: Dein Passwort sieht die App dann nicht, sie bekommt ein eigenes.
 
 Übertragen wird verschlüsselt (https). Nur bei Servern im Heimnetz oder in deinem VPN geht es auch unverschlüsselt (http). Dann können andere im selben Netz mitlesen.
 
-„Trennen“ löscht die Zugangsdaten und die Kopie der Rezepte in der App. Ist der Server erreichbar, meldet die App dabei auch das Passwort ab, das sie bei Nextcloud bekommen hat. Dateien auf dem Server und in deinem Rezeptordner bleiben.
+„Trennen“ löscht die Zugangsdaten und beendet den Abgleich. Ist der Server erreichbar, meldet die App dabei auch das Passwort ab, das sie bei Nextcloud bekommen hat. Dateien auf dem Server bleiben, abgeglichene Rezepte und Fotos auch auf dem Handy. Hast du nicht abgeglichen, löscht die App ihre Kopie der Rezepte von dort.
 
 ## Picnic
 
@@ -66,7 +80,7 @@ Mit deinem Google-Konto verbindet sich die App nicht. Öffnest oder speicherst d
 
 ## Löschen
 
-Deinstallierst du die App, verschwinden alle Daten, die in ihr gespeichert sind, auch die Zugangsdaten. Dein Rezeptordner, Backups, Dateien auf Servern, eingetragene Termine und ein angelegter Kalender bleiben, bis du sie selbst löschst.
+Deinstallierst du die App, verschwinden alle Daten, die in ihr gespeichert sind, auch die Zugangsdaten. Ohne Rezeptordner gehören dazu auch deine eigenen Rezepte und Fotos. In verbundenen Clouds und in Backups bleiben sie. Dein Rezeptordner, Backups, Dateien auf Servern, eingetragene Termine und ein angelegter Kalender bleiben, bis du sie selbst löschst.
 
 Auch das Passwort, das die App bei Nextcloud bekommen hat, gilt dort weiter. Tippe deshalb vorher auf „Trennen“ oder lösche es in Nextcloud. App-Passwörter, die du selbst angelegt hast, löschst du beim Anbieter.
 

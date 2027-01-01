@@ -97,7 +97,7 @@ class CloudTest {
         waitUntil { model.syncPlan == null }
         settle(model)
         assertEquals(listOf("Abgeglichen: 1 aus 127.0.0.1 geholt, 1 nach 127.0.0.1 hochgeladen."), model.read())
-        assertEquals(recipe(2, "Zwiebeln"), here("Gulasch.md"))
+        assertEquals(recipe(2, "Zwiebeln"), here("Keto/Gulasch.md"))
         assertEquals(recipe(1, "Zwiebel"), server.text("Rezepte/Curry.md"))
 
         // Nach einem Neustart geht es ohne Rückfrage weiter; gelesen wird nur, was sich geändert hat.
@@ -105,27 +105,24 @@ class CloudTest {
         server.file("Rezepte/Keto/Gulasch.md", recipe(3, "Zwiebeln"), 1_790_000_500)
         val again = model()
         assertEquals(listOf("Abgeglichen: 1 aus 127.0.0.1 geholt."), again.read())
-        assertEquals(recipe(3, "Zwiebeln"), here("Gulasch.md"))
+        assertEquals(recipe(3, "Zwiebeln"), here("Keto/Gulasch.md"))
         assertEquals(setOf("GET /dav/Rezepte/Keto/Gulasch.md"), server.requests.filter { it.startsWith("GET") }.toSet())
 
         // Ein neues Rezept landet im Ordner und von dort auf dem Server.
-        assertEquals(setOf(Source.LOCAL, Source.SERVER), again.usualTargets)
+        assertEquals(setOf(Source.LOCAL), again.usualTargets)
         again.saveReview(RecipeDraft("Salat", Diet.VEGAN, "## Zutaten\n- 1 Gurke\n\n## Zubereitung\n1. Schneiden."), again.usualTargets)
         waitUntil { server.text("Rezepte/Salat.md") != null }
         settle(again)
         assertEquals(here("Salat.md"), server.text("Rezepte/Salat.md"))
         assertEquals(3, again.recipes(Source.SERVER).size)
 
-        // Dort gelöscht heißt nur dort gelöscht.
+        // Die Cloud ist eine Kopie: Gelöscht wird im Ordner und von dort auch auf dem Server.
         val salad = again.recipes(Source.SERVER).first { it.title == "Salat" }
-        assertTrue(again.trashQuestion(salad).startsWith("„Salat“ bei 127.0.0.1 löschen?"))
+        assertTrue(again.trashQuestion(salad).startsWith("„Salat“ löschen? Es verschwindet aus dem Rezeptordner und beim Abgleich auch bei 127.0.0.1."))
         again.trash(salad)
         waitUntil { server.text("Rezepte/Salat.md") == null }
         settle(again)
-        assertNotNull(here("Salat.md"))
-        again.refreshAll()
-        settle(again)
-        assertNull(server.text("Rezepte/Salat.md"))
+        assertNull(here("Salat.md"))
 
         again.disconnect(Source.SERVER)
         settle(again)
@@ -422,6 +419,10 @@ class CloudScreenTest {
             ui.waitUntil(10_000) { ui.waitForIdle(); model.browsing?.path == "Rezepte" && model.busy == 0 }
             ui.onNodeWithText("Diesen nehmen").performClick()
             ui.waitUntil(10_000) { ui.waitForIdle(); model.recipes(Source.SERVER).isNotEmpty() && model.busy == 0 }
+            // Auch ohne Rezeptordner auf dem Handy fragt die App nach dem Abgleich.
+            ui.onNodeWithText("Mit der App abgleichen?").assertIsDisplayed()
+            ui.shot("abgleich-frage")
+            ui.onNodeWithText("Nein").performClick()
             // Der Reiter „Cloud“ ist jetzt der Server selbst.
             ui.onNodeWithText("Cloud").assertDoesNotExist()
             ui.onNodeWithText("127.0.0.1").assertIsDisplayed()
@@ -450,7 +451,29 @@ class CloudScreenTest {
             // Die Meldung unten verdeckt sonst den Knopf zum Trennen.
             ui.waitUntil(10_000) { ui.waitForIdle(); model.messages.isEmpty() }
             ui.onNodeWithContentDescription("Einstellungen").performClick()
-            ui.onNodeWithText("Ordner „Rezepte“. Zum Abgleichen", substring = true).assertExists()
+            ui.onNodeWithText("Ordner „Rezepte“, wird nicht abgeglichen").assertExists()
+            ui.onNodeWithText("Abgleichen").performScrollTo().performClick()
+            ui.waitUntil(10_000) { ui.waitForIdle(); model.syncPlan != null && model.busy == 0 }
+            ui.onNode(hasText("Abgleichen") and hasAnyAncestor(isDialog())).performClick()
+            ui.waitUntil(10_000) { ui.waitForIdle(); Source.SERVER in model.syncing && model.busy == 0 && !model.isCopying }
+            ui.onNodeWithText("Zuletzt abgeglichen", substring = true).assertExists()
+            // Hier und dort verschieden geändert: Der Hinweis führt zur Auswahl.
+            val own = File(ui.activity.filesDir, "rezeptordner/Gulasch.md")
+            own.writeText("Zutaten:\n- 1 Knoblauch")
+            server.file("Rezepte/Gulasch.md", "Zutaten:\n- 9 Zwiebeln", 1_790_000_900)
+            ui.waitUntil(10_000) { ui.waitForIdle(); model.messages.isEmpty() }
+            ui.onNodeWithText("Jetzt abgleichen").performScrollTo().performClick()
+            ui.waitUntil(10_000) { ui.waitForIdle(); model.clashes.size == 1 && model.busy == 0 && !model.isCopying }
+            ui.onNodeWithText("Eine Datei gibt es in zwei verschiedenen Fassungen.").assertExists()
+            ui.shot("abgleich-stand")
+            ui.onNodeWithText("Ansehen").performScrollTo().performClick()
+            ui.onNodeWithText("- 1 Knoblauch").assertExists()
+            ui.onNodeWithText("- 9 Zwiebeln").assertExists()
+            ui.shot("konflikt")
+            ui.onNodeWithText("Fassung aus 127.0.0.1 nehmen").performClick()
+            ui.waitUntil(10_000) { ui.waitForIdle(); model.clashes.isEmpty() && model.busy == 0 && !model.isCopying }
+            assertEquals("Zutaten:\n- 9 Zwiebeln", own.readText())
+            ui.waitUntil(10_000) { ui.waitForIdle(); model.messages.isEmpty() }
             ui.onNodeWithContentDescription("127.0.0.1 trennen").performScrollTo().performClick()
             ui.waitUntil(10_000) { ui.waitForIdle(); !model.isLinked(Source.SERVER) }
         } finally {

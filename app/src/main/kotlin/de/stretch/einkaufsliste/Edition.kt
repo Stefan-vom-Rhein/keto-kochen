@@ -4,4 +4,6 @@ package de.stretch.einkaufsliste
 object Edition {
     val drive: DriveAccess? = null
     const val OWN_PROJECT = false
+    /** Sucht im Rezeptordner nach doppelten Dateien und alten Namen, nur in „Einkaufsliste“ */
+    const val TIDY = false
 }

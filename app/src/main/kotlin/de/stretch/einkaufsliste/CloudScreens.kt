@@ -28,18 +28,52 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import de.stretch.einkaufsliste.core.Mirror
 import de.stretch.einkaufsliste.core.Sync
 import kotlinx.coroutines.delay
 import java.security.MessageDigest
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /** Sammelname für alle Clouds, solange keine verbunden ist */
 const val CLOUD = "Cloud"
 
-/** Eine Cloud oder mehrere; alle bleiben über den Rezeptordner auf demselben Stand. */
+/** Eine Cloud oder mehrere; alle bekommen denselben Stand wie das Handy. */
 @Composable
 fun CloudSettings(model: AppModel) {
-    Text("Nimm eine oder mehrere. Mit einem Rezeptordner auf dem Handy bleiben alle auf demselben Stand.")
+    Text("Nimm eine oder mehrere. Deine Rezepte und Fotos bleiben überall auf demselben Stand. " +
+        if (model.folder == null) "Es gilt, was in der App steht, einen Ordner auf dem Handy brauchst du nicht." else "Es gilt, was im Rezeptordner auf dem Handy liegt.")
+    SyncNotices(model)
     sources.filter { it.isCloud }.forEach { CloudRow(model, it) }
+    if (model.syncing.isNotEmpty()) Button({ model.syncNow() }, enabled = model.busy == 0) { Text("Jetzt abgleichen") }
+}
+
+/** Wann zuletzt abgeglichen wurde, was noch aussteht und was nicht ging */
+@Composable
+private fun SyncStatus(model: AppModel, source: Source) {
+    val state = model.syncState(source) ?: return
+    val style = MaterialTheme.typography.bodySmall
+    val error = MaterialTheme.colorScheme.error
+    Text(if (state.time == 0L) "Noch nicht ganz abgeglichen" else "Zuletzt abgeglichen: ${SimpleDateFormat("d. MMMM, HH:mm", Locale.GERMAN).format(Date(state.time))}", style = style)
+    state.problem?.let { Text("Zuletzt nicht geklappt: $it Beim nächsten Abgleich geht es weiter.", color = error, style = style) }
+    (state.waiting.size + state.outgoing).let { if (it > 0) Text("${count(it, "großes Foto steht", "große Fotos stehen")} noch aus. Die App kopiert ${if (it == 1) "es" else "sie"} im WLAN oder mit „Jetzt abgleichen“.", style = style) }
+    if (state.big.isNotEmpty()) Text("Größer als ${Mirror.BIGGEST shr 20} MB, nicht kopiert: ${state.big.joinToString()}", color = error, style = style)
+    if (state.failed.isNotEmpty()) Text("Nicht kopiert: ${state.failed.joinToString()}", color = error, style = style)
+}
+
+/** Was der Nutzer beim Abgleich entscheiden muss; leer, wenn es nichts gibt */
+@Composable
+fun SyncNotices(model: AppModel, modifier: Modifier = Modifier) {
+    val clashes = model.clashes.size
+    if (clashes > 0) Notice((if (clashes == 1) "Eine Datei gibt" else "$clashes Dateien gibt") + " es in zwei verschiedenen Fassungen.", "Ansehen", modifier) { model.deciding = true }
+    val missing = model.missingHere
+    if (missing > 0) Notice("Auf dem Handy fehlen $missing Dateien, in deinen Clouds sind sie noch da.", "Entscheiden", modifier) { model.restoringMissing = true }
+}
+
+@Composable
+private fun Notice(text: String, button: String, modifier: Modifier, onClick: () -> Unit) = Card(modifier.fillMaxWidth()) {
+    Row(Modifier.padding(16.dp, 4.dp, 8.dp, 4.dp), verticalAlignment = Alignment.CenterVertically) { Text(text, Modifier.weight(1f)); TextButton(onClick) { Text(button) } }
 }
 
 @Composable
@@ -55,9 +89,9 @@ private fun CloudRow(model: AppModel, source: Source) = Column {
                 !linked -> "ownCloud, OpenCloud, Seafile oder ein NAS mit WebDAV"
                 !model.connected(source) -> "Noch kein Ordner gewählt"
                 source in model.syncing -> "Ordner „${model.folderName(source)}“, wird abgeglichen"
-                model.folder == null -> "Ordner „${model.folderName(source)}“. Zum Abgleichen wähle noch den Rezeptordner auf dem Handy."
-                else -> "Ordner „${model.folderName(source)}“"
+                else -> "Ordner „${model.folderName(source)}“, wird nicht abgeglichen"
             }, style = MaterialTheme.typography.bodySmall)
+            SyncStatus(model, source)
         }
         if (linked) TextButton({ model.disconnect(source) }, Modifier.semantics { contentDescription = "${model.label(source)} trennen" }) { Text("Trennen") }
         else Button({ model.startLogin(source) }, Modifier.semantics { contentDescription = "${model.label(source)} verbinden" }, enabled = model.busy == 0) { Text("Verbinden") }
@@ -65,7 +99,7 @@ private fun CloudRow(model: AppModel, source: Source) = Column {
     if (linked) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton({ model.browse(source) }, enabled = model.busy == 0) { Text(if (model.connected(source)) "Anderer Ordner" else "Ordner wählen") }
         if (source in model.syncing) TextButton({ model.stopSync(source) }, enabled = model.busy == 0) { Text("Abgleich beenden") }
-        else if (model.connected(source) && model.folder != null) Button({ model.prepareSync(source) }, enabled = model.busy == 0) { Text("Abgleichen") }
+        else if (model.connected(source)) Button({ model.prepareSync(source) }, enabled = model.busy == 0) { Text("Abgleichen") }
     }
 }
 
@@ -74,7 +108,9 @@ private fun CloudRow(model: AppModel, source: Source) = Column {
 fun CloudDialogs(model: AppModel) {
     model.login?.let { LoginDialog(model, it) }
     model.browsing?.let { FolderDialog(model, it) }
-    model.syncPlan?.let { (source, plan) -> SyncDialog(model.place(source), plan, { model.refuseSync() }) { model.startSync(source) } }
+    model.syncPlan?.let { (source, plan) -> SyncDialog(model.place(source), model.folder != null, plan, { model.refuseSync() }) { model.startSync(source) } }
+    if (model.deciding) model.clashes.firstOrNull()?.let { ClashDialog(model, it) { model.deciding = false } } ?: SideEffect { model.deciding = false }
+    if (model.restoringMissing) MissingDialog(model) { model.restoringMissing = false }
     model.googleProblem?.let { GoogleHelp(it) { model.googleProblem = null } }
 }
 
@@ -180,17 +216,54 @@ private fun FolderDialog(model: AppModel, list: Browsing) {
 
 /** Zeigt vor dem ersten Abgleich genau, welche Dateien kopiert werden. */
 @Composable
-private fun SyncDialog(place: String, plan: Sync.Plan, onClose: () -> Unit, onStart: () -> Unit) = AlertDialog(onClose,
-    title = { Text("Mit dem Rezeptordner abgleichen?") },
+private fun SyncDialog(place: String, folder: Boolean, plan: Sync.Plan, onClose: () -> Unit, onStart: () -> Unit) = AlertDialog(onClose,
+    title = { Text(if (folder) "Mit dem Rezeptordner abgleichen?" else "Mit der App abgleichen?") },
     confirmButton = { TextButton(onStart) { Text("Abgleichen") } },
     dismissButton = { TextButton(onClose) { Text("Nein") } },
     text = {
         Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
-            if (plan.downloads.isNotEmpty()) Text("Aus $place holen (${plan.downloads.size}):\n" + plan.downloads.joinToString("\n") { it.from.name })
-            if (plan.uploads.isNotEmpty()) Text("Nach $place hochladen (${plan.uploads.size}):\n" + plan.uploads.joinToString("\n") { it.from.name })
-            Text("Danach geschieht das bei jedem Start. Gelöscht wird nie etwas.")
+            for ((all, what) in listOf(plan.downloads to "Aus $place holen", plan.uploads to "Nach $place hochladen")) {
+                val (photos, recipes) = all.partition { it.from.isPicture }
+                if (recipes.isNotEmpty()) Text("$what (${recipes.size}):\n" + recipes.joinToString("\n") { it.from.name })
+                if (photos.isNotEmpty()) Text("$what: ${count(photos.size, "Foto", "Fotos")}")
+            }
+            Text("Jetzt wird nichts gelöscht. Danach gleicht die App bei jedem Öffnen ab. Löschst du später etwas ${if (folder) "im Rezeptordner oder " else ""}in der App, verschwindet es auch bei $place. Löschst du etwas nur bei $place, kommt es von hier zurück.")
         }
     })
+
+/** Zwei Fassungen nebeneinander; überschrieben wird erst, was der Nutzer hier wählt. */
+@Composable
+private fun ClashDialog(model: AppModel, clash: AppModel.Clash, onClose: () -> Unit) {
+    val there = if (clash.place == Source.LIBRARY.label) "in der Bibliothek" else "bei ${clash.place}"
+    AlertDialog(onClose, title = { Text(clash.title) }, dismissButton = { TextButton(onClose) { Text("Später") } }, confirmButton = {},
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+                Text(if (clash.gone) "Auf dem Handy gelöscht, bei ${clash.place} aber seither geändert." else "Auf dem Handy und $there gibt es verschiedene Fassungen.")
+                clash.picture?.let { (own, other) ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf("Handy" to own, clash.place to other).forEach { (name, p) -> Column(Modifier.weight(1f)) { Text(name, style = MaterialTheme.typography.labelLarge); ClashPhoto(p) } } }
+                }
+                if (clash.here != null && clash.there != null) {
+                    val (a, b) = listOf(clash.here, clash.there).map { t -> t.lines().map { it.trim() }.filter { it.isNotEmpty() } }
+                    for ((name, lines) in listOf("auf dem Handy" to a - b.toSet(), there to b - a.toSet())) if (lines.isNotEmpty()) {
+                        Text("Nur $name:", style = MaterialTheme.typography.labelLarge)
+                        Text(lines.take(12).joinToString("\n") + if (lines.size > 12) "\n… und ${lines.size - 12} weitere Zeilen" else "", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                val free = model.busy == 0
+                fun choose(choice: Mirror.Choice) = model.settle(clash, choice)
+                Button({ choose(Mirror.Choice.HERE) }, Modifier.fillMaxWidth(), free) { Text(if (clash.gone) "Auch bei ${clash.place} löschen" else "Fassung vom Handy behalten") }
+                Button({ choose(Mirror.Choice.THERE) }, Modifier.fillMaxWidth(), free) { Text(if (clash.gone) "Zurückholen" else "Fassung aus ${clash.place} nehmen") }
+                if (!clash.gone) OutlinedButton({ choose(Mirror.Choice.BOTH) }, Modifier.fillMaxWidth(), free) { Text("Beide behalten") }
+            }
+        })
+}
+
+/** Fehlt auf dem Handy auf einmal sehr viel, war es vielleicht ein Versehen. */
+@Composable
+private fun MissingDialog(model: AppModel, onClose: () -> Unit) = AlertDialog(onClose, title = { Text("Auch in den Clouds löschen?") },
+    text = { Text("Auf dem Handy fehlen auf einmal viele Dateien, die beim letzten Abgleich noch da waren: ${model.missingHere}. Hast du sie gelöscht, oder soll die App sie zurückholen?") },
+    confirmButton = { TextButton({ onClose(); model.restoreMissing() }, enabled = model.busy == 0) { Text("Zurückholen") } },
+    dismissButton = { TextButton({ onClose(); model.deleteMissing() }, enabled = model.busy == 0) { Text("Löschen") } })
 
 private fun open(context: Context, address: String) = try {
     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(address)))

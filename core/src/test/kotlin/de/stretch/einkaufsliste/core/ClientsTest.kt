@@ -40,7 +40,7 @@ class ClientsTest {
             }
         }
         val g = GoogleDocs("T", base, base)
-        assertEquals(listOf("a", "b"), g.documents("ordner").map { it.id })
+        assertEquals(listOf("a", "b"), g.files("ordner").map { it.id })
         assertEquals("Zutaten\n\n* 2 Eier", g.read("a"))
         assertEquals("neu", g.create("Test", "Hallo", null).id)
         val update = JSONObject(requests.last().third).getJSONArray("requests")
@@ -63,7 +63,7 @@ class ClientsTest {
             }
         }
         val g = GoogleDocs("T", base, base, "$base/upload")
-        val (pdf, doc) = g.documents("ordner").also { assertEquals(2, it.size) }
+        val (pdf, doc) = g.files("ordner").also { assertEquals(2, it.size) }
         assertEquals(1771810864141, pdf.modified)
         assertEquals("PDF", g.download(pdf).decodeToString())
         assertEquals("EXPORT", g.download(doc).decodeToString())
@@ -92,7 +92,7 @@ class ClientsTest {
             if ("unter" in path) """{"files":[{"id":"b","name":"B.md","mimeType":"text/markdown"}]}"""
             else """{"files":[{"id":"a","name":"A.md","mimeType":"text/markdown"},{"id":"unter","name":"Keto","mimeType":"application/vnd.google-apps.folder"}]}"""
         }
-        assertEquals(listOf("a", "b"), GoogleDocs("T", base, base).documents("ordner").map { it.id })
+        assertEquals(listOf("a", "b"), GoogleDocs("T", base, base).files("ordner").map { it.id })
     }
 
     @Test fun picnicLogin() {

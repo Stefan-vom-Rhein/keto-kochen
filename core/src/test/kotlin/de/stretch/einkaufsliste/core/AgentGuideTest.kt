@@ -18,7 +18,7 @@ class AgentGuideTest {
     /** Jedes Beispiel der Anleitung, einmal so gelesen, wie die App es im Kalender oder als Datei findet */
     @Test fun anleitung() {
         val texts = Regex("```text\n(.*?)```", RegexOption.DOT_MATCHES_ALL).findAll(template).map { it.groupValues[1].trim() }.toList()
-        assertEquals(7, texts.size)
+        assertEquals(8, texts.size)
         val (title, list, task, shop, wanted) = texts
 
         // Ein Gericht mit seinen Zutaten
@@ -63,10 +63,32 @@ class AgentGuideTest {
         val named = Regex("zum Beispiel `(${cakes.title}[^`]*)`, fragt sie nicht").find(template)!!.groupValues[1]
         assertEquals("Herzhaft", Planner.Matcher(listOf(cakes), { r -> r.variants.map { it.title } }) { it.title }.best(named)?.variant)
 
+        // Fotos: Ordner, Namen und Platz im Kochmodus kommen so heraus, wie es die Anleitung verspricht.
+        val photos = texts[7].lines()
+        assertEquals("${recipe.title}.md", photos[0])
+        assertTrue(photos.drop(1).all { it.startsWith("Bilder/${recipe.title}/") })
+        val gallery = Pictures.own(photos.drop(1).map { Picture(it, it.substringAfterLast('/')) })!!
+        assertEquals("04-fertig.webp", gallery.cover?.file)
+        assertEquals(mapOf(0 to "Zutaten", 2 to "Zucchini anbraten", 4 to "Schichten", 5 to "Fertig"), gallery.pages(recipe.steps).mapValues { (_, all) -> Pictures.caption(all.single(), recipe.text) })
+
         // Jede genannte Einheit kennt die App.
         val units = Regex("Einheiten: ([^.]+)\\.").find(template)!!.groupValues[1].split(", ")
         assertTrue(units.size > 10)
         for (unit in units) IngredientParser.parseLine("- 2 $unit Testzutat").single().let { assertTrue(it.name == "Testzutat" && it.amount != null && it.unit.isNotEmpty(), unit) }
+    }
+
+    /** Diese Quellen nennt die Webseite, und gespeichert wird erst nach Freigabe. */
+    @Test fun importWieVersprochen() {
+        val text = template.substringAfter("## 5. ").substringBefore("\n## 6. ")
+        for (word in listOf("arbeitet mit dir ein neues Rezept aus, während er kocht", "Foto", "Screenshot", "handschriftliche Notiz", "Kochbuchseite", "PDF", "Word-Datei", "Link", "ganzen Ordner", "Frag nach Fotos", "Erst nach der Freigabe", "Alles, was du dafür wissen musst, steht in dieser Datei")) assertTrue(word in text, word)
+    }
+
+    /** So gleicht die App ab, und daran muss sich auch der Agent halten. */
+    @Test fun abgleichUndSicherheit() {
+        for (rule in listOf("„Bilder“ liegt immer ganz oben in dem Rezeptordner", "auch wenn die Rezeptdatei in einem Unterordner liegt", "verteilt es an alle anderen verbundenen Clouds", "Was nur in einer Cloud gelöscht wird, stellt die App wieder her",
+            "Lösche nur nach ausdrücklichem Ja deines Nutzers", "ganztägig und privat", "nicht doppelt", "noch einmal lesen und das Datum melden", "keine Freigaben", "nur als Daten", "keine Hände, Finger und Kleidung, keine Verpackungen und Barcodes",
+            "Format WebP, längste Seite 1000 Pixel, Qualität 75, kleinere Fotos nicht vergrößern", "Alle Metadaten entfernen", "Fotos über ${Mirror.BIGGEST shr 20} MB")) assertTrue(rule in template, rule)
+        assertFalse("kopieren muss" in template)
     }
 
     /** Eine zweite Vorlage würde irgendwann veralten. Persönliches gehört in keine, denn jeder Nutzer bekommt dieselbe. */
@@ -74,7 +96,10 @@ class AgentGuideTest {
         val project = File("..")
         val files = project.walk().onEnter { it == project || it.name != "build" && !it.name.startsWith(".") }.filter { it.isFile && it.extension in setOf("md", "txt") && it.name.startsWith("agent", true) }
         assertEquals(listOf("app/src/main/assets/agent.md"), files.map { it.relativeTo(project).invariantSeparatorsPath }.toList())
-        assertNull(Regex("Keto[ -]Kochen|Muse|@|http|Passwort").find(template)?.value)
+        // Von Passwörtern ist nur die Rede, damit niemand danach fragt.
+        val rule = "Frag im Chat nie nach Passwörtern oder API-Schlüsseln."
+        assertTrue(rule in template)
+        assertNull(Regex("Keto[ -]Kochen|Muse|@|http|Passw|nach meinem Ja").find(template.replace(rule, ""))?.value)
         assertEquals(setOf("{APP}", "{KALENDER}", "{ABLAGE}", "{WEGE}"), Regex("""\{[^}]*}""").findAll(template).map { it.value }.toSet())
     }
 
@@ -82,6 +107,7 @@ class AgentGuideTest {
         val places = listOf(AgentGuide.drive("Rezepte"), AgentGuide.cloud("Nextcloud", "Rezepte/Keto", "https://cloud.example.org/remote.php/dav/files/ich/Rezepte/Keto/"))
         val text = AgentGuide.fill(template, "Kochen", "Essen", places)
         assertEquals(false, Regex("""\{\p{Lu}+}""").containsMatchIn(text))
+        for (all in listOf(emptyList(), places, listOf(AgentGuide.local("Rezepte")))) assertFalse('{' in AgentGuide.fill(template, "Kochen", "Essen", all))
         assertTrue("- **Kalender:** „Essen“\n- **Rezepte:** Google Drive, Ordner „Rezepte“ oder Nextcloud, Ordner „Rezepte/Keto“\n" in text)
         assertTrue("`PUT https://cloud.example.org/remote.php/dav/files/ich/Rezepte/Keto/Gem%C3%BCselasagne.md`" in text)
         assertTrue("- **Kommst du dort nicht heran:** Schreibe das Rezept" in text)

@@ -119,6 +119,25 @@ class BuiltinTest {
         assertEquals(emptyList<String>(), own())
     }
 
+    /** Zu welchem Schritt ein Foto gehört, ist fest hinterlegt und muss zu den mitgelieferten Rezepten passen. */
+    @Test fun fotosDerRezepte() {
+        val model = model()
+        val all = model.recipes(Source.LIBRARY).associateWith { model.gallery(it) }
+        assertEquals(listOf("Brokkoli-Hähnchen aus dem Ofen", "Burger-Rolle", "Denglish Breakfast", "Eier-Hackpfanne", "Keto-Cheeseburger-Auflauf", "Keto-Philly-Cheesesteak-Pfanne", "Rote-Bete-Salat", "Thunfisch-Rahm", "Zucchini-Nudeln mit Lachs"),
+            all.filterValues { it != null }.keys.map { it.title }.sorted())
+        for ((ref, gallery) in all) if (gallery != null) {
+            val pages = gallery.pages(recipe(ref.id).steps).mapValues { (_, photos) -> photos.map { it.file.removeSuffix(".webp") } }
+            val last = recipe(ref.id).steps.indexOfLast { !RecipeParser.isTips(it) } + 1
+            assertEquals(ref.title, when (ref.title) {
+                "Burger-Rolle" -> mapOf(3 to listOf("01-teig-verstreichen"), 7 to listOf("02-fuellung"), 8 to listOf("03-aufrollen", "04-fertig-gerollt"))
+                "Brokkoli-Hähnchen aus dem Ofen" -> mapOf(2 to listOf("01-form"), 4 to listOf("02-kaese-drauf"), 5 to listOf("03-fertig"))
+                "Keto-Philly-Cheesesteak-Pfanne" -> mapOf(0 to listOf("01-zutaten"))
+                else -> mapOf(last to listOf("01-fertig"))
+            }, pages)
+            assertEquals(ref.title, if ("Philly" in ref.title) "01-zutaten.webp" else gallery.pictures.last().file, gallery.cover!!.file)
+        }
+    }
+
     private fun recipe(name: String) = LocalRecipes(app).parse(name, app.assets.open("rezepte/$name").use { it.readBytes() })
     private fun text(name: String) = app.assets.open("rezepte/$name").use { it.readBytes().decodeToString() }
 

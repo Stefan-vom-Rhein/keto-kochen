@@ -12,7 +12,7 @@ Kategorie: Vegan · Zeit: 45 Minuten und Einweichzeit
 - 200 g Champignons
 - 75 g Erbsen (tiefgekühlt)
 - 2 Knoblauchzehen
-- 1 EL Olivenöl
+- 1 EL Bratöl
 - 1 Prise Salz
 - 1 Prise Pfeffer
 
@@ -32,7 +32,7 @@ Kategorie: Vegan · Zeit: 45 Minuten und Einweichzeit
 3. Die Kokoschips auf einem Blech mit Backpapier verteilen und 10 Minuten backen, bis sie goldbraun und trocken sind. Auf dem Blech abkühlen lassen.
 4. Cashewkerne mit 100 ml Wasser, Gemüsebrühpulver und Hefeflocken cremig pürieren. Restliches Wasser einarbeiten, bis eine glatte Sahne entsteht.
 5. Spaghetti nach Packungsangabe in Salzwasser kochen und abgießen.
-6. Olivenöl in einer großen Pfanne erhitzen. Champignons in Scheiben 8 Minuten goldbraun braten, gehackten Knoblauch zugeben und 1 Minute mitbraten.
+6. Bratöl in einer großen Pfanne erhitzen. Champignons in Scheiben 8 Minuten goldbraun braten, gehackten Knoblauch zugeben und 1 Minute mitbraten.
 7. Cashew-Sahne, Erbsen und Spaghetti zu den Pilzen geben und alles heiß durchschwenken. Mit Salz und Pfeffer abschmecken und mit dem Kokos-Bacon servieren.
 
 ## Tipps
